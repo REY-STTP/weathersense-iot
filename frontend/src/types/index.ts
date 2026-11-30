@@ -1,0 +1,166 @@
+export type UserRole = 'admin' | 'public';
+
+export interface AdminUser {
+  id: string;
+  fullName: string;
+  email: string;
+  role: 'admin';
+  avatarUrl?: string | null;
+  lastLoginAt?: string | null;
+  createdAt?: string;
+}
+
+export type DeviceStatus = 'online' | 'offline' | 'maintenance' | 'inactive';
+
+export interface Device {
+  id: string;
+  deviceCode: string;
+  name: string;
+  locationName: string;
+  address: string;
+  latitude: number | null;
+  longitude: number | null;
+  description: string;
+  sensors: string[];
+  status: DeviceStatus;
+  isActive: boolean;
+  lastSeenAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  readingCount?: number;
+}
+
+export interface SensorReading {
+  id: string | number;
+  deviceId: string;
+  deviceCode?: string;
+  deviceName?: string;
+  locationName?: string;
+  temperature: number;
+  humidity: number;
+  lightRaw: number;
+  lightPercent: number;
+  lightCategory: string;
+  environmentCondition: string;
+  isSimulated: boolean;
+  recordedAt: string;
+}
+
+export interface DeviceEvent {
+  id: string | number;
+  deviceId: string;
+  eventType: string;
+  message: string;
+  metadata?: Record<string, unknown> | null;
+  createdBy?: string | null;
+  createdByName?: string | null;
+  createdAt: string;
+}
+
+export interface EnvironmentAnalysis {
+  condition: string;
+  level: 'optimal' | 'warm' | 'hot' | 'humid' | 'dim' | 'dark' | 'caution';
+  summary: string;
+  explanation: string[];
+  recommendations: string[];
+  disclaimer: string;
+  comfortIndex: number;
+  dewPointApprox: number;
+  lightLevelLabel: string;
+  lightPercent: number;
+  deltas: {
+    temperature: number;
+    humidity: number;
+    lightRaw: number;
+    windowMinutes: number;
+  };
+  trends: {
+    temperature: 'naik' | 'turun' | 'stabil';
+    humidity: 'naik' | 'turun' | 'stabil';
+    light: 'meningkat' | 'menurun' | 'stabil';
+  };
+  evaluatedAt: string;
+  isSimulated: boolean;
+}
+
+export interface SystemSettings {
+  sendIntervalSeconds: number;
+  tempMinThreshold: number;
+  tempMaxThreshold: number;
+  humidityMinThreshold: number;
+  humidityMaxThreshold: number;
+  lightDarkThreshold: number;
+  lightBrightThreshold: number;
+  notificationsEnabled: boolean;
+  emailAlertsEnabled: boolean;
+  alertEmail: string;
+  simulationEnabled: boolean;
+  defaultTheme: 'light' | 'dark';
+  updatedAt?: string;
+}
+
+export interface SystemInfo {
+  appName: string;
+  version: string;
+  storageDriver: 'postgresql' | 'simulation';
+  databaseConnected: boolean;
+  simulationActive: boolean;
+  activeDevices: number;
+  totalDevices: number;
+  totalReadings: number;
+  uptimeSeconds: number;
+  nodeVersion: string;
+  externalWeatherApi: string;
+}
+
+export interface SensorStats {
+  count: number;
+  temperature: { avg: number; min: number; max: number };
+  humidity: { avg: number; min: number; max: number };
+  lightRaw: { avg: number; min: number; max: number };
+}
+
+export interface DashboardPayload {
+  activeDevice: Device | null;
+  devices: Device[];
+  latestReading: SensorReading | null;
+  recentReadings: SensorReading[];
+  analysis: EnvironmentAnalysis | null;
+  isSimulated: boolean;
+  storageDriver: 'postgresql' | 'simulation';
+  serverTime: string;
+}
+
+export interface HistoryResponse {
+  readings: SensorReading[];
+  stats: SensorStats;
+  isPublicSummary: boolean;
+  totalAvailable: number;
+  appliedLimits: {
+    maxRows: number;
+    maxHours: number | null;
+  };
+  isSimulated: boolean;
+}
+
+export interface LiveMonitoringResponse {
+  device: Device | null;
+  latestReading: SensorReading | null;
+  readings: SensorReading[];
+  rangeHours: number;
+  isSimulated: boolean;
+  thresholds: Pick<
+    SystemSettings,
+    'tempMinThreshold' | 'tempMaxThreshold' | 'humidityMinThreshold' | 'humidityMaxThreshold'
+  >;
+}
+
+export interface DeviceDetailResponse {
+  device: Device;
+  latestReading: SensorReading | null;
+  recentReadings: SensorReading[];
+  events: DeviceEvent[];
+  stats24h: SensorStats;
+  isSimulated: boolean;
+}
+

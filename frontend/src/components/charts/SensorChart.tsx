@@ -1,0 +1,288 @@
+import React from 'react';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { useTheme } from '../../context/ThemeContext';
+import { useAuth } from '../../context/AuthContext';
+import type { SensorReading } from '../../types';
+import { formatDateTimeID, formatTimeShort } from '../../utils/formatters';
+
+interface SingleMetricChartProps {
+  readings: SensorReading[];
+  metric: 'temperature' | 'humidity' | 'lightRaw';
+  height?: number;
+  scenic?: boolean;
+}
+
+const METRIC_CONFIG = {
+  temperature: {
+    label: 'Suhu Udara',
+    unit: '°C',
+    color: '#f97316',
+    scenicColor: '#fdba74',
+    gradientId: 'tempGrad',
+  },
+  humidity: {
+    label: 'Kelembapan Udara',
+    unit: '%',
+    color: '#0ea5e9',
+    scenicColor: '#7dd3fc',
+    gradientId: 'humGrad',
+  },
+  lightRaw: {
+    label: 'Intensitas Cahaya (ADC)',
+    unit: ' ADC',
+    color: '#8b5cf6',
+    scenicColor: '#ddd6fe',
+    gradientId: 'lightGrad',
+  },
+};
+
+export const SingleSensorChart: React.FC<SingleMetricChartProps> = ({
+  readings,
+  metric,
+  height = 240,
+  scenic,
+}) => {
+  const { theme } = useTheme();
+  const { isAdmin } = useAuth();
+  const isScenic = scenic ?? !isAdmin;
+  const cfg = METRIC_CONFIG[metric];
+  const strokeColor = isScenic ? cfg.scenicColor : cfg.color;
+  const axisColor = isScenic ? 'rgba(255,255,255,0.76)' : theme === 'dark' ? '#94a3b8' : '#475569';
+  const gridColor = isScenic
+    ? 'rgba(255, 255, 255, 0.14)'
+    : theme === 'dark'
+    ? 'rgba(148, 163, 184, 0.14)'
+    : 'rgba(99, 102, 241, 0.12)';
+
+  const data = readings.map((r) => ({
+    timeLabel: formatTimeShort(r.recordedAt),
+    fullTime: formatDateTimeID(r.recordedAt),
+    value: r[metric],
+    lightCategory: r.lightCategory,
+  }));
+
+  if (data.length === 0) {
+    return (
+      <div
+        style={{ height }}
+        className={`flex items-center justify-center rounded-2xl border border-dashed text-sm ${
+          isScenic
+            ? 'border-white/25 text-white/75'
+            : 'border-indigo-300/60 text-muted-glass dark:border-white/15'
+        }`}
+      >
+        Belum ada data pengukuran pada rentang ini.
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ width: '100%', height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={{ top: 8, right: 10, left: -14, bottom: 0 }}>
+          <defs>
+            <linearGradient id={`${cfg.gradientId}-${isScenic ? 's' : 'd'}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor={strokeColor} stopOpacity={isScenic ? 0.42 : 0.36} />
+              <stop offset="95%" stopColor={strokeColor} stopOpacity={0.02} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="4 4" stroke={gridColor} vertical={false} />
+          <XAxis
+            dataKey="timeLabel"
+            tick={{ fill: axisColor, fontSize: 11 }}
+            axisLine={false}
+            tickLine={false}
+            minTickGap={24}
+          />
+          <YAxis
+            tick={{ fill: axisColor, fontSize: 11 }}
+            axisLine={false}
+            tickLine={false}
+            domain={metric === 'lightRaw' ? [0, 4095] : ['auto', 'auto']}
+          />
+          <Tooltip
+            content={({ active, payload }) => {
+              if (!active || !payload?.length) return null;
+              const row = payload[0].payload as {
+                fullTime: string;
+                value: number;
+                lightCategory: string;
+              };
+              return (
+                <div
+                  className={`rounded-2xl border px-3.5 py-2.5 text-xs shadow-xl backdrop-blur-xl ${
+                    isScenic
+                      ? 'border-white/30 bg-slate-950/75 text-white'
+                      : 'glass-card-strong'
+                  }`}
+                >
+                  <p className={`font-semibold ${isScenic ? 'text-white' : 'text-navy-900 dark:text-white'}`}>
+                    {row.fullTime}
+                  </p>
+                  <p className="mt-1 font-bold" style={{ color: strokeColor }}>
+                    {cfg.label}:{' '}
+                    {metric === 'lightRaw' ? Math.round(row.value).toLocaleString('id-ID') : row.value}
+                    {cfg.unit}
+                  </p>
+                  {metric === 'lightRaw' && (
+                    <p className={`text-[11px] ${isScenic ? 'text-white/75' : 'text-muted-glass'}`}>
+                      Kategori: {row.lightCategory}
+                    </p>
+                  )}
+                </div>
+              );
+            }}
+          />
+          <Area
+            type="monotone"
+            dataKey="value"
+            stroke={strokeColor}
+            strokeWidth={2.4}
+            fill={`url(#${cfg.gradientId}-${isScenic ? 's' : 'd'})`}
+            isAnimationActive={false}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};
+
+export const CombinedSensorChart: React.FC<{
+  readings: SensorReading[];
+  height?: number;
+  scenic?: boolean;
+}> = ({ readings, height = 270, scenic }) => {
+  const { theme } = useTheme();
+  const { isAdmin } = useAuth();
+  const isScenic = scenic ?? !isAdmin;
+  const axisColor = isScenic ? 'rgba(255,255,255,0.76)' : theme === 'dark' ? '#94a3b8' : '#475569';
+  const gridColor = isScenic
+    ? 'rgba(255, 255, 255, 0.14)'
+    : theme === 'dark'
+    ? 'rgba(148, 163, 184, 0.14)'
+    : 'rgba(99, 102, 241, 0.12)';
+
+  const tempStroke = isScenic ? '#fdba74' : '#f97316';
+  const humStroke = isScenic ? '#7dd3fc' : '#0ea5e9';
+  const lightStroke = isScenic ? '#ddd6fe' : '#8b5cf6';
+
+  const data = readings.map((r) => ({
+    timeLabel: formatTimeShort(r.recordedAt),
+    fullTime: formatDateTimeID(r.recordedAt),
+    temperature: r.temperature,
+    humidity: r.humidity,
+    lightPercent: r.lightPercent,
+    lightRaw: r.lightRaw,
+  }));
+
+  if (data.length === 0) {
+    return (
+      <div
+        style={{ height }}
+        className={`flex items-center justify-center rounded-2xl border border-dashed text-sm ${
+          isScenic
+            ? 'border-white/25 text-white/75'
+            : 'border-indigo-300/60 text-muted-glass dark:border-white/15'
+        }`}
+      >
+        Belum ada data sensor untuk ditampilkan.
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ width: '100%', height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={data} margin={{ top: 8, right: 10, left: -12, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="4 4" stroke={gridColor} vertical={false} />
+          <XAxis
+            dataKey="timeLabel"
+            tick={{ fill: axisColor, fontSize: 11 }}
+            axisLine={false}
+            tickLine={false}
+            minTickGap={26}
+          />
+          <YAxis tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
+          <Tooltip
+            content={({ active, payload }) => {
+              if (!active || !payload?.length) return null;
+              const row = payload[0].payload as {
+                fullTime: string;
+                temperature: number;
+                humidity: number;
+                lightPercent: number;
+                lightRaw: number;
+              };
+              return (
+                <div
+                  className={`rounded-2xl border px-3.5 py-2.5 text-xs space-y-1 shadow-xl backdrop-blur-xl ${
+                    isScenic
+                      ? 'border-white/30 bg-slate-950/78 text-white'
+                      : 'glass-card-strong'
+                  }`}
+                >
+                  <p className={`font-semibold ${isScenic ? 'text-white' : 'text-navy-900 dark:text-white'}`}>
+                    {row.fullTime}
+                  </p>
+                  <p style={{ color: tempStroke }} className="font-semibold">
+                    Suhu: {row.temperature.toFixed(1)}°C
+                  </p>
+                  <p style={{ color: humStroke }} className="font-semibold">
+                    Kelembapan: {row.humidity.toFixed(1)}%
+                  </p>
+                  <p style={{ color: lightStroke }} className="font-semibold">
+                    Cahaya Relatif: {row.lightPercent}% ({row.lightRaw} ADC)
+                  </p>
+                </div>
+              );
+            }}
+          />
+          <Legend
+            wrapperStyle={{
+              fontSize: 12,
+              color: isScenic ? 'rgba(255,255,255,0.88)' : undefined,
+            }}
+          />
+          <Line
+            type="monotone"
+            dataKey="temperature"
+            name="Suhu (°C)"
+            stroke={tempStroke}
+            strokeWidth={2.4}
+            dot={false}
+            isAnimationActive={false}
+          />
+          <Line
+            type="monotone"
+            dataKey="humidity"
+            name="Kelembapan (%)"
+            stroke={humStroke}
+            strokeWidth={2.4}
+            dot={false}
+            isAnimationActive={false}
+          />
+          <Line
+            type="monotone"
+            dataKey="lightPercent"
+            name="Cahaya Relatif (%)"
+            stroke={lightStroke}
+            strokeWidth={2.4}
+            dot={false}
+            isAnimationActive={false}
+          />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};
