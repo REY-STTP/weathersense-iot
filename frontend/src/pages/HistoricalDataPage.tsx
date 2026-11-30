@@ -130,7 +130,7 @@ export const HistoricalDataPage: React.FC = () => {
                 </p>
               </div>
             </div>
-            <Link to="/login" className="glass-btn-primary shrink-0 !py-2 !px-3.5 text-xs">
+            <Link to="/admin" className="glass-btn-primary shrink-0 !py-2 !px-3.5 text-xs">
               <Lock className="h-3.5 w-3.5" />
               Masuk Admin
             </Link>

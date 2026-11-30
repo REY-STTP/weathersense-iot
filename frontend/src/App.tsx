@@ -4,9 +4,8 @@ import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider } from './context/AuthContext';
 import { WeatherSceneProvider } from './context/WeatherSceneContext';
-import { AppLayout } from './layouts/AppLayout';
+import { PublicLayout, AdminLayout } from './layouts/AppLayout';
 import { AdminRoute } from './components/auth/AdminRoute';
-import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LiveMonitoringPage } from './pages/LiveMonitoringPage';
 import { HistoricalDataPage } from './pages/HistoricalDataPage';
@@ -23,64 +22,30 @@ export const App: React.FC = () => {
           <WeatherSceneProvider>
             <BrowserRouter>
               <Routes>
-                {/* Login Khusus Admin */}
-                <Route path="/login" element={<LoginPage />} />
-
-                {/* Aplikasi Utama: User/Publik hanya memiliki 1 halaman Beranda Monitoring (/) */}
-                <Route element={<AppLayout />}>
-                  <Route path="/" element={<DashboardPage />} />
-
-                  {/* Halaman lanjutan khusus Admin */}
-                  <Route
-                    path="/live"
-                    element={
-                      <AdminRoute redirectTo="/">
-                        <LiveMonitoringPage />
-                      </AdminRoute>
-                    }
-                  />
-                  <Route
-                    path="/history"
-                    element={
-                      <AdminRoute redirectTo="/">
-                        <HistoricalDataPage />
-                      </AdminRoute>
-                    }
-                  />
-                  <Route
-                    path="/analysis"
-                    element={
-                      <AdminRoute redirectTo="/">
-                        <WeatherPredictionPage />
-                      </AdminRoute>
-                    }
-                  />
-                  <Route
-                    path="/devices/:id"
-                    element={
-                      <AdminRoute redirectTo="/">
-                        <DeviceDetailPage />
-                      </AdminRoute>
-                    }
-                  />
-                  <Route
-                    path="/devices"
-                    element={
-                      <AdminRoute redirectTo="/login">
-                        <DeviceManagementPage />
-                      </AdminRoute>
-                    }
-                  />
-                  <Route
-                    path="/settings"
-                    element={
-                      <AdminRoute redirectTo="/login">
-                        <SettingsPage />
-                      </AdminRoute>
-                    }
-                  />
+                {/* Halaman User Publik (1 halaman tunggal, tanpa tombol Admin) */}
+                <Route element={<PublicLayout />}>
+                  <Route path="/" element={<DashboardPage mode="public" />} />
                 </Route>
 
+                {/* Portal Khusus Admin — diakses langsung melalui /admin */}
+                <Route
+                  path="/admin"
+                  element={
+                    <AdminRoute>
+                      <AdminLayout />
+                    </AdminRoute>
+                  }
+                >
+                  <Route index element={<DashboardPage mode="admin" />} />
+                  <Route path="live" element={<LiveMonitoringPage />} />
+                  <Route path="history" element={<HistoricalDataPage />} />
+                  <Route path="analysis" element={<WeatherPredictionPage />} />
+                  <Route path="devices" element={<DeviceManagementPage />} />
+                  <Route path="devices/:id" element={<DeviceDetailPage />} />
+                  <Route path="settings" element={<SettingsPage />} />
+                </Route>
+
+                {/* Rute lain diarahkan ke halaman User */}
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </BrowserRouter>

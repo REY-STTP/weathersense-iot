@@ -427,7 +427,7 @@ export const DeviceManagementPage: React.FC = () => {
                     </button>
                     {loc.deviceId && (
                       <Link
-                        to={`/devices/${loc.deviceId}`}
+                        to={`/admin/devices/${loc.deviceId}`}
                         className="glass-btn-secondary !px-3 !py-2 text-xs"
                       >
                         <Eye className="h-3.5 w-3.5" />
@@ -506,7 +506,7 @@ export const DeviceManagementPage: React.FC = () => {
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/50 pt-3.5 dark:border-white/10">
-                <Link to={`/devices/${device.id}`} className="glass-btn-secondary !px-3 !py-2 text-xs">
+                <Link to={`/admin/devices/${device.id}`} className="glass-btn-secondary !px-3 !py-2 text-xs">
                   <Eye className="h-3.5 w-3.5" />
                   Detail
                 </Link>

@@ -16,7 +16,6 @@ import {
   Thermometer,
 } from 'lucide-react';
 import { sensorService } from '../services/sensorService';
-import { useAuth } from '../context/AuthContext';
 import { useWeatherScene } from '../context/WeatherSceneContext';
 import { useSocket, type SensorUpdateEvent } from '../hooks/useSocket';
 import {
@@ -38,8 +37,7 @@ import type { DashboardPayload } from '../types';
 
 type ChartTab = 'combined' | 'temperature' | 'humidity' | 'lightRaw';
 
-export const DashboardPage: React.FC = () => {
-  const { isAdmin } = useAuth();
+export const DashboardPage: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }) => {
   const { syncFromSensor, selectedDeviceId, setSelectedDeviceId, setDevices } = useWeatherScene();
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -106,8 +104,8 @@ export const DashboardPage: React.FC = () => {
   if (error) return <ErrorState message={error} onRetry={() => fetchDashboard(selectedDeviceId)} />;
   if (!data) return null;
 
-  // Tampilan Khusus User / Publik: 1 halaman minimalis tanpa sidebar
-  if (!isAdmin) {
+  // Tampilan Khusus User / Publik (/): 1 halaman minimalis tanpa sidebar & tanpa tombol Admin
+  if (mode === 'public') {
     return (
       <UserWeatherView
         data={data}
@@ -304,7 +302,7 @@ export const DashboardPage: React.FC = () => {
               )}
             </div>
             <Link
-              to="/analysis"
+              to="/admin/analysis"
               className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800 dark:text-indigo-300"
             >
               Lihat detail analisis
@@ -362,7 +360,7 @@ export const DashboardPage: React.FC = () => {
               Menampilkan {recentReadings.length} titik pembacaan terbaru.
             </span>
             <Link
-              to="/live"
+              to="/admin/live"
               className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 hover:underline dark:text-indigo-300"
             >
               <Activity className="h-3.5 w-3.5" />
@@ -440,19 +438,27 @@ export const DashboardPage: React.FC = () => {
                 </div>
               </div>
             ) : (
-              <p className="mt-6 text-sm text-muted-glass">Belum ada perangkat aktif yang terdaftar.</p>
+              <div className="mt-5 space-y-3">
+                <p className="text-sm text-muted-glass">
+                  Belum ada lokasi pemantauan aktif yang dipasangkan dengan ESP32.
+                </p>
+                <Link to="/admin/devices" className="glass-btn-primary w-full text-xs">
+                  <Settings2 className="h-3.5 w-3.5" />
+                  Tambah Lokasi &amp; Pilih ESP32
+                </Link>
+              </div>
             )}
           </div>
 
           {activeDevice && (
             <div className="mt-5 flex flex-wrap gap-2.5">
               <Link
-                to={`/devices/${activeDevice.id}`}
+                to={`/admin/devices/${activeDevice.id}`}
                 className="glass-btn-secondary flex-1 text-xs"
               >
                 Lihat Detail Perangkat
               </Link>
-              <Link to="/devices" className="glass-btn-primary flex-1 text-xs">
+              <Link to="/admin/devices" className="glass-btn-primary flex-1 text-xs">
                 <Settings2 className="h-3.5 w-3.5" />
                 Kelola Lokasi
               </Link>

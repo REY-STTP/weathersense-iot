@@ -142,6 +142,7 @@ async function ensureAdminInStore() {
     state.users.push({
       id: crypto.randomUUID(),
       fullName: env.adminInitialName,
+      username: (env.adminInitialUsername || 'admin').toLowerCase(),
       email: env.adminInitialEmail.toLowerCase(),
       passwordHash,
       role: 'admin',
@@ -150,6 +151,9 @@ async function ensureAdminInStore() {
       createdAt: nowIso,
       updatedAt: nowIso,
     });
+    persistState();
+  } else if (existing && !existing.username) {
+    existing.username = (env.adminInitialUsername || 'admin').toLowerCase();
     persistState();
   }
 }
@@ -230,6 +234,17 @@ export const simulationRepository = {
 
   async findUserByEmail(email) {
     return state.users.find((u) => u.email.toLowerCase() === email.toLowerCase()) || null;
+  },
+
+  async findUserByUsernameOrEmail(identifier) {
+    const idLower = String(identifier || '').trim().toLowerCase();
+    return (
+      state.users.find(
+        (u) =>
+          (u.username && u.username.toLowerCase() === idLower) ||
+          u.email.toLowerCase() === idLower
+      ) || null
+    );
   },
 
   async findUserById(id) {

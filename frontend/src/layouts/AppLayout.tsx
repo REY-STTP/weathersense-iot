@@ -4,8 +4,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
   Clock,
-  CloudSun,
   Cpu,
+  ExternalLink,
   History,
   LayoutDashboard,
   LogOut,
@@ -26,142 +26,140 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { useLiveClock } from '../hooks/useLiveClock';
-import { formatCompactDateID, formatFullDateID, formatTimeSeconds, formatTimeShort } from '../utils/formatters';
+import {
+  formatCompactDateID,
+  formatFullDateID,
+  formatTimeSeconds,
+  formatTimeShort,
+} from '../utils/formatters';
 
-interface NavItem {
+interface AdminNavItem {
   to: string;
   label: string;
   shortLabel: string;
   icon: React.FC<{ className?: string }>;
-  adminOnly?: boolean;
+  end?: boolean;
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'Beranda Cuaca', shortLabel: 'Beranda', icon: CloudSun },
-  { to: '/live', label: 'Live Monitoring', shortLabel: 'Live', icon: Activity },
-  { to: '/history', label: 'Historical Data', shortLabel: 'Riwayat', icon: History },
-  { to: '/analysis', label: 'Analisis Lingkungan', shortLabel: 'Analisis', icon: Sparkles },
-  { to: '/devices', label: 'Manajemen Perangkat', shortLabel: 'Perangkat', icon: Cpu, adminOnly: true },
-  { to: '/settings', label: 'Pengaturan Sistem', shortLabel: 'Setelan', icon: SlidersHorizontal, adminOnly: true },
+const ADMIN_NAV_ITEMS: AdminNavItem[] = [
+  { to: '/admin', label: 'Dashboard Admin', shortLabel: 'Beranda', icon: LayoutDashboard, end: true },
+  { to: '/admin/live', label: 'Live Monitoring', shortLabel: 'Live', icon: Activity },
+  { to: '/admin/history', label: 'Historical Data', shortLabel: 'Riwayat', icon: History },
+  { to: '/admin/analysis', label: 'Analisis Lingkungan', shortLabel: 'Analisis', icon: Sparkles },
+  { to: '/admin/devices', label: 'Lokasi & ESP32', shortLabel: 'Perangkat', icon: Cpu },
+  { to: '/admin/settings', label: 'Pengaturan Sistem', shortLabel: 'Setelan', icon: SlidersHorizontal },
 ];
 
-const PAGE_TITLES: Record<string, string> = {
-  '/': 'Dashboard Utama',
-  '/live': 'Live Monitoring Real-Time',
-  '/history': 'Riwayat Data Sensor',
-  '/analysis': 'Analisis Kondisi Lingkungan',
-  '/devices': 'Manajemen Perangkat IoT',
-  '/settings': 'Pengaturan Sistem Admin',
+const ADMIN_PAGE_TITLES: Record<string, string> = {
+  '/admin': 'Dashboard Administrator',
+  '/admin/live': 'Live Monitoring Real-Time',
+  '/admin/history': 'Riwayat Data Sensor',
+  '/admin/analysis': 'Analisis Kondisi Lingkungan',
+  '/admin/devices': 'Manajemen Lokasi & Perangkat ESP32',
+  '/admin/settings': 'Pengaturan Sistem Admin',
 };
 
-export const AppLayout: React.FC = () => {
-  const { user, isAdmin, logout } = useAuth();
+/**
+ * Layout Halaman User Publik (/)
+ * - Tanpa sidebar dan tanpa tombol Admin apa pun (akses Admin khusus melalui /admin)
+ * - Latar foto pemandangan cuaca dinamis + navbar Liquid Glass minimalis
+ */
+export const PublicLayout: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
+  const now = useLiveClock();
+
+  return (
+    <div className="scenic-shell relative min-h-screen w-full overflow-x-hidden">
+      <ScenicWeatherBackground />
+
+      <header className="sticky top-0 z-30 mx-auto w-full max-w-[1440px] px-4 pt-3 sm:px-6 lg:px-10">
+        <div className="liquid-glass-nav px-4 py-2.5 sm:px-5">
+          <div className="grid grid-cols-2 items-center gap-3 md:grid-cols-[1fr_minmax(260px,420px)_1fr]">
+            {/* Kiri: Logo & Nama */}
+            <div className="flex items-center justify-start">
+              <Link to="/" className="shrink-0">
+                <WeatherSenseLogo size="sm" variant="scenic" />
+              </Link>
+            </div>
+
+            {/* Tengah: Search Bar Pencarian Lokasi */}
+            <div className="hidden md:flex items-center justify-center">
+              <LocationSearchBar />
+            </div>
+
+            {/* Kanan: Tanggal & Jam Minimalis + Tombol Ikon Tema */}
+            <div className="flex items-center justify-end gap-3 shrink-0">
+              <div className="flex items-center gap-2 text-xs tabular-nums text-white/95 select-none">
+                <span className="hidden sm:inline font-medium text-white/75">
+                  {formatCompactDateID(now)}
+                </span>
+                <span className="font-semibold tracking-tight text-sm text-white">
+                  {formatTimeShort(now)}
+                </span>
+              </div>
+
+              <span className="h-4 w-px bg-white/25" aria-hidden="true" />
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                title={theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}
+                aria-label={theme === 'light' ? 'Beralih ke Mode Gelap' : 'Beralih ke Mode Terang'}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white transition-all hover:bg-white/25 active:scale-95"
+              >
+                {theme === 'light' ? (
+                  <Moon className="h-4 w-4" />
+                ) : (
+                  <Sun className="h-4 w-4 text-amber-300" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-2.5 flex justify-center md:hidden">
+            <LocationSearchBar />
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-[1440px] px-4 py-4 pb-8 sm:px-6 lg:px-10">
+        <Outlet />
+      </main>
+    </div>
+  );
+};
+
+/**
+ * Layout Portal Khusus Administrator (/admin/*)
+ */
+export const AdminLayout: React.FC = () => {
+  const { user, logout } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
   const now = useLiveClock();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const currentTitle = location.pathname.startsWith('/devices/')
-    ? 'Detail Perangkat IoT'
-    : PAGE_TITLES[location.pathname] || 'WeatherSense';
+  const currentTitle = location.pathname.startsWith('/admin/devices/')
+    ? 'Detail Perangkat ESP32'
+    : ADMIN_PAGE_TITLES[location.pathname] || 'Panel Admin WeatherSense';
 
   const handleLogout = () => {
     logout();
     setDrawerOpen(false);
-    showToast('info', 'Keluar dari Sesi Admin', 'Anda sekarang berada dalam mode akses publik (hanya baca).');
-    if (location.pathname.startsWith('/devices') || location.pathname.startsWith('/settings')) {
-      navigate('/');
-    }
+    showToast('info', 'Keluar dari Sesi Admin', 'Anda telah keluar dari panel Administrator.');
+    navigate('/admin', { replace: true });
   };
-
-  /* ============================================================================
-   * LAYOUT HALAMAN USER / PUBLIK (1 HALAMAN TUNGGAL BERANDA MONITORING):
-   * - Tanpa sidebar dan tanpa menu multi-halaman
-   * - Latar foto pemandangan cuaca dinamis + header kapsul Liquid Glass minimalis
-   * ============================================================================ */
-  if (!isAdmin) {
-    return (
-      <div className="scenic-shell relative min-h-screen w-full overflow-x-hidden">
-        <ScenicWeatherBackground />
-
-        {/* Floating Liquid Glass Top Header — Logo, Search Lokasi (Center), Jam & Tanggal + Tema */}
-        <header className="sticky top-0 z-30 mx-auto w-full max-w-[1440px] px-4 pt-3 sm:px-6 lg:px-10">
-          <div className="liquid-glass-nav px-4 py-2.5 sm:px-5">
-            <div className="grid grid-cols-2 items-center gap-3 md:grid-cols-[1fr_minmax(260px,420px)_1fr]">
-              {/* Kiri: Logo & Nama */}
-              <div className="flex items-center justify-start">
-                <Link to="/" className="shrink-0">
-                  <WeatherSenseLogo size="sm" variant="scenic" />
-                </Link>
-              </div>
-
-              {/* Tengah: Search Bar Pencarian Lokasi (Desktop & Tablet) */}
-              <div className="hidden md:flex items-center justify-center">
-                <LocationSearchBar />
-              </div>
-
-              {/* Kanan: Jam & Tanggal Minimalis (Gaya macOS) + Tombol Ikon Tema */}
-              <div className="flex items-center justify-end gap-3 shrink-0">
-                <div className="flex items-center gap-2 text-xs tabular-nums text-white/95 select-none">
-                  <span className="hidden sm:inline font-medium text-white/75">
-                    {formatCompactDateID(now)}
-                  </span>
-                  <span className="font-semibold tracking-tight text-sm text-white">
-                    {formatTimeShort(now)}
-                  </span>
-                </div>
-
-                <span className="h-4 w-px bg-white/25" aria-hidden="true" />
-
-                <button
-                  type="button"
-                  onClick={toggleTheme}
-                  title={theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}
-                  aria-label={theme === 'light' ? 'Beralih ke Mode Gelap' : 'Beralih ke Mode Terang'}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white transition-all hover:bg-white/25 active:scale-95"
-                >
-                  {theme === 'light' ? (
-                    <Moon className="h-4 w-4" />
-                  ) : (
-                    <Sun className="h-4 w-4 text-amber-300" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Search Bar Mobile (di bawah baris atas saat layar kecil) */}
-            <div className="mt-2.5 flex justify-center md:hidden">
-              <LocationSearchBar />
-            </div>
-          </div>
-        </header>
-
-        {/* Konten Utama Tunggal Publik */}
-        <main className="mx-auto w-full max-w-[1440px] px-4 py-4 pb-8 sm:px-6 lg:px-10">
-          <Outlet />
-        </main>
-      </div>
-    );
-  }
-
-  /* ============================================================================
-   * LAYOUT ADMINISTRATOR (Sidebar Lengkap + Liquid Glass + SF Pro)
-   * ============================================================================ */
-  const adminNavItems = NAV_ITEMS.map((item) =>
-    item.to === '/' ? { ...item, label: 'Dashboard Admin', icon: LayoutDashboard } : item
-  );
 
   const renderAdminNavLinks = (onNavigate?: () => void) => (
     <nav className="space-y-1" aria-label="Navigasi administrator">
-      {adminNavItems.map((item) => {
+      {ADMIN_NAV_ITEMS.map((item) => {
         const Icon = item.icon;
         return (
           <NavLink
             key={item.to}
             to={item.to}
-            end={item.to === '/'}
+            end={item.end}
             onClick={onNavigate}
             className={({ isActive }) =>
               `group flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-semibold transition-all duration-200 ${
@@ -192,7 +190,7 @@ export const AppLayout: React.FC = () => {
         <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col p-3.5">
           <div className="glass-card-strong sticky top-3.5 flex h-[calc(100vh-1.75rem)] flex-col justify-between p-4">
             <div>
-              <Link to="/" className="block px-1">
+              <Link to="/admin" className="block px-1">
                 <WeatherSenseLogo size="md" showTagline />
               </Link>
               <div className="mt-5">
@@ -203,8 +201,13 @@ export const AppLayout: React.FC = () => {
               </div>
             </div>
 
-            {user && (
-              <div className="pt-3.5 border-t border-white/50 dark:border-white/10">
+            <div className="space-y-2.5 pt-3.5 border-t border-white/50 dark:border-white/10">
+              <Link to="/" className="glass-btn-secondary w-full !py-2 text-xs">
+                <ExternalLink className="h-3.5 w-3.5" />
+                Lihat Halaman User
+              </Link>
+
+              {user && (
                 <div className="glass-panel p-3">
                   <div className="flex items-center gap-2.5">
                     <div
@@ -231,8 +234,8 @@ export const AppLayout: React.FC = () => {
                     Keluar Admin
                   </button>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </aside>
 
@@ -317,22 +320,32 @@ export const AppLayout: React.FC = () => {
                 <div className="mt-5">{renderAdminNavLinks(() => setDrawerOpen(false))}</div>
               </div>
 
-              {user && (
-                <div className="border-t border-white/40 pt-4 dark:border-white/10 space-y-3">
-                  <div className="text-xs">
-                    <p className="font-bold text-navy-900 dark:text-white">{user.fullName}</p>
-                    <p className="text-muted-glass">{user.email}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="glass-btn-secondary w-full !py-2 text-xs"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    Keluar Admin
-                  </button>
-                </div>
-              )}
+              <div className="border-t border-white/40 pt-4 dark:border-white/10 space-y-2.5">
+                <Link
+                  to="/"
+                  onClick={() => setDrawerOpen(false)}
+                  className="glass-btn-secondary w-full !py-2 text-xs"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Lihat Halaman User
+                </Link>
+                {user && (
+                  <>
+                    <div className="text-xs">
+                      <p className="font-bold text-navy-900 dark:text-white">{user.fullName}</p>
+                      <p className="text-muted-glass">{user.email}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="glass-btn-secondary w-full !py-2 text-xs"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      Keluar Admin
+                    </button>
+                  </>
+                )}
+              </div>
             </motion.aside>
           </div>
         )}
@@ -341,13 +354,13 @@ export const AppLayout: React.FC = () => {
       {/* Admin Mobile Bottom Navigation */}
       <nav aria-label="Navigasi cepat mobile admin" className="fixed bottom-2.5 left-3 right-3 z-30 lg:hidden">
         <div className="glass-card-strong flex items-center justify-around px-1.5 py-1.5 rounded-2xl">
-          {adminNavItems.slice(0, 5).map((item) => {
+          {ADMIN_NAV_ITEMS.slice(0, 5).map((item) => {
             const Icon = item.icon;
             return (
               <NavLink
                 key={item.to}
                 to={item.to}
-                end={item.to === '/'}
+                end={item.end}
                 className={({ isActive }) =>
                   `flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1.5 text-[10px] font-semibold transition-all ${
                     isActive

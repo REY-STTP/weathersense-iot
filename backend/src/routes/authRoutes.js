@@ -12,11 +12,17 @@ import { validateBody } from '../middleware/validateMiddleware.js';
 
 const router = Router();
 
-const loginSchema = z.object({
-  email: z.string().email('Format alamat email tidak valid.'),
-  password: z.string().min(1, 'Kata sandi wajib diisi.'),
-  rememberMe: z.boolean().optional(),
-});
+const loginSchema = z
+  .object({
+    username: z.string().trim().min(1, 'Username wajib diisi.').optional(),
+    email: z.string().trim().min(1).optional(),
+    password: z.string().min(1, 'Kata sandi wajib diisi.'),
+    rememberMe: z.boolean().optional(),
+  })
+  .refine((data) => Boolean(data.username || data.email), {
+    message: 'Username wajib diisi.',
+    path: ['username'],
+  });
 
 const profileSchema = z.object({
   fullName: z.string().min(2, 'Nama lengkap minimal 2 karakter.').max(120),

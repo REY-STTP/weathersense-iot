@@ -6,6 +6,7 @@ function sanitizeUser(user) {
   return {
     id: user.id,
     fullName: user.fullName,
+    username: user.username || 'admin',
     email: user.email,
     role: user.role,
     avatarUrl: user.avatarUrl || null,
@@ -16,14 +17,15 @@ function sanitizeUser(user) {
 
 export async function loginAdmin(req, res, next) {
   try {
-    const { email, password, rememberMe = false } = req.body;
+    const { username, email, password, rememberMe = true } = req.body;
+    const identifier = (username || email || '').trim();
     const repo = getRepository();
-    const user = await repo.findUserByEmail(email);
+    const user = await repo.findUserByUsernameOrEmail(identifier);
 
     if (!user) {
       return res.status(401).json({
         success: false,
-        message: 'Email atau kata sandi tidak valid.',
+        message: 'Username atau kata sandi tidak valid.',
       });
     }
 
@@ -31,7 +33,7 @@ export async function loginAdmin(req, res, next) {
     if (!isMatch) {
       return res.status(401).json({
         success: false,
-        message: 'Email atau kata sandi tidak valid.',
+        message: 'Username atau kata sandi tidak valid.',
       });
     }
 

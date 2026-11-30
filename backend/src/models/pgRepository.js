@@ -5,6 +5,7 @@ function mapUser(row) {
   return {
     id: row.id,
     fullName: row.full_name,
+    username: row.username || row.email?.split('@')[0] || 'admin',
     email: row.email,
     passwordHash: row.password_hash,
     role: row.role,
@@ -146,6 +147,14 @@ export const pgRepository = {
 
   async findUserByEmail(email) {
     const { rows } = await getPool().query('SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [email]);
+    return mapUser(rows[0]);
+  },
+
+  async findUserByUsernameOrEmail(identifier) {
+    const { rows } = await getPool().query(
+      'SELECT * FROM users WHERE LOWER(username) = LOWER($1) OR LOWER(email) = LOWER($1) LIMIT 1',
+      [identifier]
+    );
     return mapUser(rows[0]);
   },
 

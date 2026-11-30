@@ -90,9 +90,9 @@ export const DeviceDetailPage: React.FC = () => {
   return (
     <div className="space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <Link to={isAdmin ? '/devices' : '/'} className="glass-btn-secondary !py-1.5 text-xs">
+        <Link to="/admin/devices" className="glass-btn-secondary !py-1.5 text-xs">
           <ArrowLeft className="h-3.5 w-3.5" />
-          {isAdmin ? 'Kembali ke Manajemen Perangkat' : 'Kembali ke Beranda'}
+          Kembali ke Manajemen Lokasi &amp; ESP32
         </Link>
 
         {isAdmin && (

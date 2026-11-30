@@ -18,14 +18,18 @@ async function seedDatabase() {
 
   // 1. Seed akun Admin awal
   const adminRes = await pool.query(
-    `INSERT INTO users (full_name, email, password_hash, role)
-     VALUES ($1, $2, $3, 'admin')
-     ON CONFLICT (email) DO UPDATE SET full_name = EXCLUDED.full_name, updated_at = NOW()
-     RETURNING id, email`,
-    [env.adminInitialName, env.adminInitialEmail.toLowerCase(), passwordHash]
+    `INSERT INTO users (full_name, username, email, password_hash, role)
+     VALUES ($1, LOWER($2), LOWER($3), $4, 'admin')
+     ON CONFLICT (email) DO UPDATE
+       SET full_name = EXCLUDED.full_name,
+           username = EXCLUDED.username,
+           password_hash = EXCLUDED.password_hash,
+           updated_at = NOW()
+     RETURNING id, username, email`,
+    [env.adminInitialName, env.adminInitialUsername, env.adminInitialEmail, passwordHash]
   );
   const adminId = adminRes.rows[0].id;
-  console.log(`[DB Seed] Akun Admin siap: ${adminRes.rows[0].email}`);
+  console.log(`[DB Seed] Akun Admin siap: username="${adminRes.rows[0].username}" (${adminRes.rows[0].email})`);
 
   // 2. Seed inventaris perangkat ESP32 yang siap dipilih saat Admin menambahkan lokasi
   //    (Lokasi sengaja dibiarkan kosong hingga Admin menambahkannya di halaman Manajemen Admin)

@@ -22,6 +22,7 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '12h',
   jwtRememberExpiresIn: process.env.JWT_REMEMBER_EXPIRES_IN || '7d',
   adminInitialName: process.env.ADMIN_INITIAL_NAME || 'Administrator WeatherSense',
+  adminInitialUsername: process.env.ADMIN_INITIAL_USERNAME || 'admin',
   adminInitialEmail: process.env.ADMIN_INITIAL_EMAIL || '',
   adminInitialPassword: process.env.ADMIN_INITIAL_PASSWORD || '',
   deviceIngestKey: process.env.DEVICE_INGEST_KEY || '',

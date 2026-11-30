@@ -1,33 +1,26 @@
 import React from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { LoginPage } from '../../pages/LoginPage';
 import { LoadingState } from '../ui/GlassPrimitives';
 
-interface AdminRouteProps {
-  children: React.ReactNode;
-  redirectTo?: string;
-}
-
-export const AdminRoute: React.FC<AdminRouteProps> = ({ children, redirectTo = '/login' }) => {
+/**
+ * Gerbang khusus halaman Admin (/admin dan sub-rutenya).
+ * Jika belum masuk sebagai Admin, langsung menampilkan halaman Login Admin di URL /admin
+ * tanpa tombol login apa pun di halaman User publik (/).
+ */
+export const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAdmin, isLoading } = useAuth();
-  const location = useLocation();
 
   if (isLoading) {
     return (
-      <div className="p-6">
-        <LoadingState message="Memverifikasi hak akses..." />
+      <div className="flex min-h-screen items-center justify-center p-6">
+        <LoadingState message="Memverifikasi sesi Administrator..." />
       </div>
     );
   }
 
   if (!isAdmin) {
-    return (
-      <Navigate
-        to={redirectTo}
-        state={redirectTo === '/login' ? { from: location.pathname } : undefined}
-        replace
-      />
-    );
+    return <LoginPage />;
   }
 
   return <>{children}</>;

@@ -3,6 +3,7 @@ export type UserRole = 'admin' | 'public';
 export interface AdminUser {
   id: string;
   fullName: string;
+  username?: string;
   email: string;
   role: 'admin';
   avatarUrl?: string | null;

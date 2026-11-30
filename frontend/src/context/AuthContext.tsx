@@ -51,7 +51,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (payload: LoginPayload): Promise<AdminUser> => {
     const res = await authService.login(payload);
-    setStoredToken(res.token, payload.rememberMe);
+    setStoredToken(res.token, payload.rememberMe ?? true);
     setUser(res.user);
     return res.user;
   };

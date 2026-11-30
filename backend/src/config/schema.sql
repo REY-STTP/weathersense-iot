@@ -7,6 +7,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   full_name VARCHAR(120) NOT NULL,
+  username VARCHAR(80) NOT NULL UNIQUE,
   email VARCHAR(180) NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   role VARCHAR(20) NOT NULL DEFAULT 'admin' CHECK (role IN ('admin')),
@@ -15,6 +16,8 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS username VARCHAR(80) UNIQUE;
 
 -- 2. Tabel devices: Inventaris perangkat ESP32 & sensor fisiknya
 CREATE TABLE IF NOT EXISTS devices (

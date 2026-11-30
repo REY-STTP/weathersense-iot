@@ -2,9 +2,9 @@ import { apiRequest } from './api';
 import type { AdminUser } from '../types';
 
 export interface LoginPayload {
-  email: string;
+  username: string;
   password: string;
-  rememberMe: boolean;
+  rememberMe?: boolean;
 }
 
 export const authService = {
