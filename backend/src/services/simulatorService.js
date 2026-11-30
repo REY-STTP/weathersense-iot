@@ -12,7 +12,71 @@ export function markRealDeviceIngest(deviceId) {
 export function isDeviceReceivingRealData(deviceId) {
   const ts = lastRealIngestAt.get(deviceId);
   if (!ts) return false;
-  return Date.now() - ts < 60_000; // 60 detik terakhir menerima data asli ESP32
+  return Date.now() - ts < 60_000;
+}
+
+/**
+ * Ketika Admin baru memasangkan perangkat ESP32 ke sebuah lokasi aktif,
+ * jika mode simulasi aktif dan perangkat belum memiliki pembacaan sama sekali,
+ * buat baseline simulasi 6 jam terakhir berlabel isSimulated=true agar grafik siap ditampilkan
+ * (otomatis tergantikan saat ESP32 asli mengirim data).
+ */
+export async function seedInitialSimulationForDevice(deviceId, io = ioRef) {
+  try {
+    const repo = getRepository();
+    const settings = await repo.getSettings();
+    if (!settings.simulationEnabled) return;
+
+    const existing = await repo.getLatestReading(deviceId);
+    if (existing) return;
+
+    const now = Date.now();
+    const points = 24; // 6 jam terakhir setiap 15 menit
+    let lastInserted = null;
+
+    for (let i = points; i >= 1; i--) {
+      const ts = new Date(now - i * 15 * 60 * 1000);
+      const hour = ts.getHours() + ts.getMinutes() / 60;
+      const solarWave = Math.max(0, Math.sin(((hour - 6) / 12) * Math.PI));
+
+      const temperature = Number((24.4 + solarWave * 7.1 + Math.sin(i * 0.6) * 0.5).toFixed(1));
+      const humidity = Number(
+        Math.min(95, Math.max(40, 81 - solarWave * 20 + Math.cos(i * 0.5) * 2.2)).toFixed(1)
+      );
+      const lightRaw = Math.round(
+        Math.min(4040, Math.max(120, 260 + solarWave * 3100 + Math.sin(i * 1.1) * 160))
+      );
+
+      const { lightPercent, lightCategory } = classifyLight(lightRaw, settings);
+      const environmentCondition = classifyEnvironmentPoint(temperature, humidity, lightRaw, settings);
+
+      lastInserted = await repo.insertReading({
+        deviceId,
+        temperature,
+        humidity,
+        lightRaw,
+        lightPercent,
+        lightCategory,
+        environmentCondition,
+        isSimulated: true,
+        recordedAt: ts.toISOString(),
+      });
+    }
+
+    await repo.touchDeviceSeen(deviceId, 'online');
+
+    if (io && lastInserted) {
+      const recentRes = await repo.getReadings({ deviceId, rangeHours: 2, limit: 40, order: 'ASC' });
+      const analysis = analyzeEnvironment(lastInserted, recentRes.readings, settings);
+      io.emit('sensor:update', {
+        reading: lastInserted,
+        device: await repo.getDeviceById(deviceId),
+        analysis,
+      });
+    }
+  } catch (err) {
+    console.error('[Simulator] Gagal membuat baseline simulasi awal:', err.message);
+  }
 }
 
 async function generateSimulatedTick() {
@@ -21,15 +85,19 @@ async function generateSimulatedTick() {
     const settings = await repo.getSettings();
     if (!settings.simulationEnabled) return;
 
-    const devices = await repo.listDevices({ includeInactive: false });
-    const activeDevices = devices.filter((d) => d.isActive && d.status !== 'maintenance');
+    // Hanya jalankan simulasi pada ESP32 yang SUDAH dipasang oleh Admin ke lokasi aktif
+    const assignedDevices = await repo.listDevices({
+      includeInactive: false,
+      onlyAssignedActive: true,
+    });
+    const activeDevices = assignedDevices.filter((d) => d.isActive && d.status !== 'maintenance');
+    if (activeDevices.length === 0) return;
 
     const now = new Date();
     const hour = now.getHours() + now.getMinutes() / 60;
     const solarWave = Math.max(0, Math.sin(((hour - 6) / 12) * Math.PI));
 
     for (const dev of activeDevices) {
-      // Jangan timpa perangkat yang sedang aktif mengirim data asli dari ESP32
       if (isDeviceReceivingRealData(dev.id)) continue;
 
       const latest = await repo.getLatestReading(dev.id);
@@ -37,8 +105,8 @@ async function generateSimulatedTick() {
       const baseHum = latest ? latest.humidity : 76 - solarWave * 15;
       const baseLight = latest ? latest.lightRaw : Math.round(350 + solarWave * 2800);
 
-      const targetTemp = 24.4 + solarWave * 7.2 + (dev.deviceCode === 'WEATHER-002' ? 1.3 : 0);
-      const targetHum = 81 - solarWave * 20 + (dev.deviceCode === 'WEATHER-002' ? 5.0 : 0);
+      const targetTemp = 24.4 + solarWave * 7.2 + (dev.deviceCode === 'WEATHER-002' ? 1.2 : 0);
+      const targetHum = 81 - solarWave * 20 + (dev.deviceCode === 'WEATHER-002' ? 4.5 : 0);
       const targetLight = 280 + solarWave * 3150;
 
       const temperature = Number(
@@ -114,7 +182,9 @@ export async function restartSimulatorSchedule() {
 
   const intervalMs = Math.max(3000, Number(settings.sendIntervalSeconds || 5) * 1000);
   timerHandle = setInterval(generateSimulatedTick, intervalMs);
-  console.log(`[Simulator] Generator data simulasi aktif setiap ${intervalMs / 1000} detik (berlabel Data Simulasi).`);
+  console.log(
+    `[Simulator] Generator data simulasi siaga setiap ${intervalMs / 1000} detik (hanya aktif untuk lokasi yang sudah dipilih Admin).`
+  );
 }
 
 export function stopSimulator() {
@@ -123,4 +193,3 @@ export function stopSimulator() {
     timerHandle = null;
   }
 }
-

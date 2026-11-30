@@ -8,12 +8,18 @@ import {
 import { markRealDeviceIngest } from '../services/simulatorService.js';
 
 async function resolveSelectedDevice(repo, deviceIdQuery) {
-  const devices = await repo.listDevices({ includeInactive: false });
+  const devices = await repo.listDevices({
+    includeInactive: false,
+    onlyAssignedActive: true,
+  });
+  if (devices.length === 0) {
+    return { activeDevice: null, devices: [] };
+  }
   if (deviceIdQuery) {
-    const exact = await repo.getDeviceById(deviceIdQuery);
-    if (exact) return { activeDevice: exact, devices };
-    const byCode = await repo.getDeviceByCode(deviceIdQuery);
-    if (byCode) return { activeDevice: byCode, devices };
+    const matched = devices.find(
+      (d) => d.id === deviceIdQuery || d.deviceCode.toUpperCase() === String(deviceIdQuery).toUpperCase()
+    );
+    if (matched) return { activeDevice: matched, devices };
   }
   return { activeDevice: devices[0] || null, devices };
 }

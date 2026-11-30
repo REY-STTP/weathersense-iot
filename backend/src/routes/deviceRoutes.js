@@ -28,8 +28,8 @@ const createDeviceSchema = z.object({
     .max(64)
     .regex(/^[A-Za-z0-9_-]+$/, 'Device ID hanya boleh berisi huruf, angka, tanda hubung (-), atau garis bawah (_).'),
   name: z.string().trim().min(3, 'Nama perangkat minimal 3 karakter.').max(140),
-  locationName: z.string().trim().min(2, 'Lokasi pemasangan wajib diisi.').max(180),
-  address: z.string().trim().min(4, 'Alamat atau area pemasangan wajib diisi.').max(500),
+  locationName: z.string().trim().max(180).optional().default(''),
+  address: z.string().trim().max(500).optional().default(''),
   latitude: nullableCoord(-90, 90, 'Latitude').optional(),
   longitude: nullableCoord(-180, 180, 'Longitude').optional(),
   description: z.string().trim().max(1000).optional().default(''),

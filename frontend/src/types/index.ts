@@ -16,6 +16,7 @@ export interface Device {
   id: string;
   deviceCode: string;
   name: string;
+  locationId?: string | null;
   locationName: string;
   address: string;
   latitude: number | null;
@@ -28,6 +29,24 @@ export interface Device {
   createdAt: string;
   updatedAt: string;
   readingCount?: number;
+}
+
+export interface LocationItem {
+  id: string;
+  name: string;
+  address: string;
+  latitude: number | null;
+  longitude: number | null;
+  description: string;
+  deviceId: string | null;
+  deviceCode: string | null;
+  deviceName: string | null;
+  deviceStatus: DeviceStatus | null;
+  deviceSensors: string[];
+  deviceLastSeenAt: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface SensorReading {

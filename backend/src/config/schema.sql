@@ -16,13 +16,13 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 2. Tabel devices: Menyimpan informasi perangkat IoT & lokasi pemasangan
+-- 2. Tabel devices: Inventaris perangkat ESP32 & sensor fisiknya
 CREATE TABLE IF NOT EXISTS devices (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   device_code VARCHAR(64) NOT NULL UNIQUE,
   name VARCHAR(140) NOT NULL,
-  location_name VARCHAR(180) NOT NULL,
-  address TEXT NOT NULL,
+  location_name VARCHAR(180) NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
   latitude DOUBLE PRECISION CHECK (latitude IS NULL OR (latitude >= -90 AND latitude <= 90)),
   longitude DOUBLE PRECISION CHECK (longitude IS NULL OR (longitude >= -180 AND longitude <= 180)),
   description TEXT DEFAULT '',
@@ -34,8 +34,22 @@ CREATE TABLE IF NOT EXISTS devices (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 3. Tabel sensor_readings: Menyimpan riwayat pengukuran sensor
--- ON DELETE RESTRICT memastikan riwayat sensor tidak hilang saat perangkat dinonaktifkan/dikelola
+-- 3. Tabel locations: Lokasi pemantauan yang dibuat Admin dan dipasangkan ke 1 perangkat ESP32
+CREATE TABLE IF NOT EXISTS locations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name VARCHAR(180) NOT NULL,
+  address TEXT NOT NULL,
+  latitude DOUBLE PRECISION CHECK (latitude IS NULL OR (latitude >= -90 AND latitude <= 90)),
+  longitude DOUBLE PRECISION CHECK (longitude IS NULL OR (longitude >= -180 AND longitude <= 180)),
+  description TEXT DEFAULT '',
+  device_id UUID UNIQUE REFERENCES devices(id) ON DELETE SET NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 4. Tabel sensor_readings: Menyimpan riwayat pengukuran sensor
+-- ON DELETE RESTRICT memastikan riwayat sensor tidak hilang saat lokasi diubah atau perangkat dinonaktifkan
 CREATE TABLE IF NOT EXISTS sensor_readings (
   id BIGSERIAL PRIMARY KEY,
   device_id UUID NOT NULL REFERENCES devices(id) ON DELETE RESTRICT,
@@ -55,7 +69,7 @@ CREATE INDEX IF NOT EXISTS idx_sensor_readings_device_time
 CREATE INDEX IF NOT EXISTS idx_sensor_readings_time
   ON sensor_readings (recorded_at DESC);
 
--- 4. Tabel device_events: Menyimpan log status perangkat, perubahan lokasi, dan kejadian koneksi
+-- 5. Tabel device_events: Menyimpan log status perangkat, pemasangan lokasi, dan kejadian koneksi
 CREATE TABLE IF NOT EXISTS device_events (
   id BIGSERIAL PRIMARY KEY,
   device_id UUID NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
@@ -69,7 +83,7 @@ CREATE TABLE IF NOT EXISTS device_events (
 CREATE INDEX IF NOT EXISTS idx_device_events_device_time
   ON device_events (device_id, created_at DESC);
 
--- 5. Tabel system_settings: Menyimpan konfigurasi sistem global (singleton row)
+-- 6. Tabel system_settings: Menyimpan konfigurasi sistem global (singleton row)
 CREATE TABLE IF NOT EXISTS system_settings (
   id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   send_interval_seconds INTEGER NOT NULL DEFAULT 5 CHECK (send_interval_seconds >= 2 AND send_interval_seconds <= 3600),
@@ -88,4 +102,3 @@ CREATE TABLE IF NOT EXISTS system_settings (
 );
 
 INSERT INTO system_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
-

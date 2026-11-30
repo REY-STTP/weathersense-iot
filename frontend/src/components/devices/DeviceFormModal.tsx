@@ -98,14 +98,6 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
       setValidationError('Nama perangkat minimal 3 karakter.');
       return;
     }
-    if (locationName.trim().length < 2) {
-      setValidationError('Lokasi pemasangan wajib diisi.');
-      return;
-    }
-    if (address.trim().length < 4) {
-      setValidationError('Alamat atau area pemasangan wajib diisi.');
-      return;
-    }
     if (sensors.length === 0) {
       setValidationError('Minimal pilih atau tambahkan satu jenis sensor.');
       return;
@@ -243,38 +235,38 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                 </div>
               </div>
 
-              {/* Section Lokasi Pemasangan */}
+              {/* Section Lokasi Pemasangan (Opsional saat registrasi hardware ESP32) */}
               <div className="glass-panel space-y-4 p-4">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-                  <MapPin className="h-4 w-4" />
-                  Lokasi Pemasangan Weather Station
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                    <MapPin className="h-4 w-4" />
+                    Catatan Lokasi (Opsional — Diatur di Tab Lokasi)
+                  </div>
                 </div>
 
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-navy-800 dark:text-slate-300">
-                    Nama Lokasi Pemasangan *
+                    Nama Lokasi Pemasangan (Opsional)
                   </label>
                   <input
                     type="text"
                     value={locationName}
                     onChange={(e) => setLocationName(e.target.value)}
-                    placeholder="Contoh: Rooftop Gedung Teknik Informatika"
+                    placeholder="Biarkan kosong jika akan dipilih saat Tambah Lokasi"
                     className="glass-input"
-                    required
                   />
                 </div>
 
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-navy-800 dark:text-slate-300">
-                    Alamat atau Area Pemasangan *
+                    Alamat atau Area Pemasangan (Opsional)
                   </label>
                   <textarea
                     rows={2}
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Jl. Kampus No. 10, Blok C Lantai 4 (Area Terbuka)"
+                    placeholder="Opsional — diisi otomatis saat dipasangkan ke Lokasi"
                     className="glass-input"
-                    required
                   />
                 </div>
 

@@ -40,8 +40,7 @@ type ChartTab = 'combined' | 'temperature' | 'humidity' | 'lightRaw';
 
 export const DashboardPage: React.FC = () => {
   const { isAdmin } = useAuth();
-  const { syncFromSensor } = useWeatherScene();
-  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
+  const { syncFromSensor, selectedDeviceId, setSelectedDeviceId, setDevices } = useWeatherScene();
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -53,8 +52,11 @@ export const DashboardPage: React.FC = () => {
         setError(null);
         const res = await sensorService.getDashboard(devId || undefined);
         setData(res);
+        setDevices(res.devices || []);
         syncFromSensor(res.latestReading, res.analysis);
-        if (!devId && res.activeDevice) {
+        if (!res.activeDevice) {
+          setSelectedDeviceId('');
+        } else if (!devId) {
           setSelectedDeviceId(res.activeDevice.id);
         }
       } catch (err) {
@@ -63,7 +65,7 @@ export const DashboardPage: React.FC = () => {
         setLoading(false);
       }
     },
-    [syncFromSensor]
+    [syncFromSensor, setDevices, setSelectedDeviceId]
   );
 
   useEffect(() => {
@@ -104,14 +106,12 @@ export const DashboardPage: React.FC = () => {
   if (error) return <ErrorState message={error} onRetry={() => fetchDashboard(selectedDeviceId)} />;
   if (!data) return null;
 
-  // Tampilan Khusus User / Publik: Tanpa sidebar, latar pemandangan cuaca dinamis, Liquid Glass fokus lokasi + suhu + 4 sensor
+  // Tampilan Khusus User / Publik: 1 halaman minimalis tanpa sidebar
   if (!isAdmin) {
     return (
       <UserWeatherView
         data={data}
         selectedDeviceId={selectedDeviceId}
-        onSelectDevice={setSelectedDeviceId}
-        onRefresh={() => fetchDashboard(selectedDeviceId)}
         socketConnected={connected}
       />
     );

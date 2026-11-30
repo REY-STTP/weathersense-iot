@@ -23,6 +23,14 @@ export function formatFullDateID(date: Date): string {
   }).format(date);
 }
 
+export function formatCompactDateID(date: Date): string {
+  return new Intl.DateTimeFormat('id-ID', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  }).format(date);
+}
+
 export function formatTimeShort(iso: string | Date): string {
   const d = typeof iso === 'string' ? new Date(iso) : iso;
   if (Number.isNaN(d.getTime())) return '--:--';

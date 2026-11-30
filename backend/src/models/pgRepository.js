@@ -21,10 +21,21 @@ function mapDevice(row) {
     id: row.id,
     deviceCode: row.device_code,
     name: row.name,
-    locationName: row.location_name,
-    address: row.address,
-    latitude: row.latitude !== null && row.latitude !== undefined ? Number(row.latitude) : null,
-    longitude: row.longitude !== null && row.longitude !== undefined ? Number(row.longitude) : null,
+    locationId: row.assigned_location_id || null,
+    locationName: row.assigned_location_name || row.location_name || '',
+    address: row.assigned_location_address || row.address || '',
+    latitude:
+      row.assigned_location_lat !== null && row.assigned_location_lat !== undefined
+        ? Number(row.assigned_location_lat)
+        : row.latitude !== null && row.latitude !== undefined
+        ? Number(row.latitude)
+        : null,
+    longitude:
+      row.assigned_location_lng !== null && row.assigned_location_lng !== undefined
+        ? Number(row.assigned_location_lng)
+        : row.longitude !== null && row.longitude !== undefined
+        ? Number(row.longitude)
+        : null,
     description: row.description || '',
     sensors: Array.isArray(row.sensors) ? row.sensors : [],
     status: row.status,
@@ -36,6 +47,27 @@ function mapDevice(row) {
   };
 }
 
+function mapLocation(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    address: row.address,
+    latitude: row.latitude !== null && row.latitude !== undefined ? Number(row.latitude) : null,
+    longitude: row.longitude !== null && row.longitude !== undefined ? Number(row.longitude) : null,
+    description: row.description || '',
+    deviceId: row.device_id || null,
+    deviceCode: row.device_code || null,
+    deviceName: row.device_name || null,
+    deviceStatus: row.device_status || null,
+    deviceSensors: Array.isArray(row.device_sensors) ? row.device_sensors : [],
+    deviceLastSeenAt: row.device_last_seen_at || null,
+    isActive: Boolean(row.is_active),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 function mapReading(row) {
   if (!row) return null;
   return {
@@ -43,7 +75,7 @@ function mapReading(row) {
     deviceId: row.device_id,
     deviceCode: row.device_code,
     deviceName: row.device_name,
-    locationName: row.location_name,
+    locationName: row.location_name || '',
     temperature: Number(row.temperature),
     humidity: Number(row.humidity),
     lightRaw: Number(row.light_raw),
@@ -86,6 +118,29 @@ function mapSettings(row) {
   };
 }
 
+const DEVICE_SELECT = `
+  SELECT d.*,
+         l.id AS assigned_location_id,
+         l.name AS assigned_location_name,
+         l.address AS assigned_location_address,
+         l.latitude AS assigned_location_lat,
+         l.longitude AS assigned_location_lng,
+         (SELECT COUNT(*)::int FROM sensor_readings sr WHERE sr.device_id = d.id) AS reading_count
+  FROM devices d
+  LEFT JOIN locations l ON l.device_id = d.id
+`;
+
+const LOCATION_SELECT = `
+  SELECT l.*,
+         d.device_code,
+         d.name AS device_name,
+         d.status AS device_status,
+         d.sensors AS device_sensors,
+         d.last_seen_at AS device_last_seen_at
+  FROM locations l
+  LEFT JOIN devices d ON d.id = l.device_id
+`;
+
 export const pgRepository = {
   driver: 'postgresql',
 
@@ -105,10 +160,7 @@ export const pgRepository = {
 
   async updateUserProfile(id, { fullName, email }) {
     const { rows } = await getPool().query(
-      `UPDATE users
-       SET full_name = $2, email = LOWER($3), updated_at = NOW()
-       WHERE id = $1
-       RETURNING *`,
+      `UPDATE users SET full_name = $2, email = LOWER($3), updated_at = NOW() WHERE id = $1 RETURNING *`,
       [id, fullName, email]
     );
     return mapUser(rows[0]);
@@ -118,37 +170,195 @@ export const pgRepository = {
     await getPool().query('UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1', [id, passwordHash]);
   },
 
-  async listDevices({ includeInactive = true } = {}) {
-    const whereClause = includeInactive ? '' : 'WHERE d.is_active = TRUE';
+  // ===================== LOCATIONS =====================
+  async listLocations({ includeInactive = true, onlyWithDevice = false } = {}) {
+    const conds = [];
+    if (!includeInactive) conds.push('l.is_active = TRUE');
+    if (onlyWithDevice) conds.push('l.device_id IS NOT NULL AND d.is_active = TRUE');
+    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     const { rows } = await getPool().query(
-      `SELECT d.*,
-              (SELECT COUNT(*)::int FROM sensor_readings sr WHERE sr.device_id = d.id) AS reading_count
-       FROM devices d
-       ${whereClause}
-       ORDER BY d.is_active DESC, d.created_at ASC`
+      `${LOCATION_SELECT} ${where} ORDER BY l.is_active DESC, l.created_at DESC`
+    );
+    return rows.map(mapLocation);
+  },
+
+  async getLocationById(id) {
+    const { rows } = await getPool().query(`${LOCATION_SELECT} WHERE l.id = $1 LIMIT 1`, [id]);
+    return mapLocation(rows[0]);
+  },
+
+  async createLocation(data, adminUserId) {
+    const pool = getPool();
+    const deviceId = data.deviceId || null;
+
+    if (deviceId) {
+      const dev = await this.getDeviceById(deviceId);
+      if (!dev) {
+        const err = new Error('Perangkat ESP32 yang dipilih tidak ditemukan.');
+        err.status = 404;
+        throw err;
+      }
+      if (dev.locationId) {
+        const err = new Error(
+          `Perangkat ${dev.deviceCode} sudah terpasang di lokasi "${dev.locationName}". Pilih ESP32 lain atau lepas terlebih dahulu.`
+        );
+        err.status = 409;
+        throw err;
+      }
+    }
+
+    const { rows } = await pool.query(
+      `INSERT INTO locations (name, address, latitude, longitude, description, device_id, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING id`,
+      [
+        data.name,
+        data.address,
+        data.latitude ?? null,
+        data.longitude ?? null,
+        data.description || '',
+        deviceId,
+        data.isActive ?? true,
+      ]
+    );
+
+    if (deviceId) {
+      await pool.query(
+        `UPDATE devices
+         SET location_name = $2, address = $3, latitude = $4, longitude = $5,
+             status = CASE WHEN is_active THEN 'online' ELSE status END, updated_at = NOW()
+         WHERE id = $1`,
+        [deviceId, data.name, data.address, data.latitude ?? null, data.longitude ?? null]
+      );
+      await this.insertEvent(
+        deviceId,
+        'LOCATION_ASSIGNED',
+        `Perangkat dipasang ke lokasi baru "${data.name}".`,
+        { locationName: data.name, address: data.address },
+        adminUserId
+      );
+    }
+
+    return this.getLocationById(rows[0].id);
+  },
+
+  async updateLocation(id, data, adminUserId) {
+    const pool = getPool();
+    const existing = await this.getLocationById(id);
+    if (!existing) return null;
+
+    const nextDeviceId = data.deviceId || null;
+    if (nextDeviceId && nextDeviceId !== existing.deviceId) {
+      const dev = await this.getDeviceById(nextDeviceId);
+      if (!dev) {
+        const err = new Error('Perangkat ESP32 yang dipilih tidak ditemukan.');
+        err.status = 404;
+        throw err;
+      }
+      if (dev.locationId && dev.locationId !== id) {
+        const err = new Error(
+          `Perangkat ${dev.deviceCode} sedang digunakan pada lokasi "${dev.locationName}".`
+        );
+        err.status = 409;
+        throw err;
+      }
+    }
+
+    await pool.query(
+      `UPDATE locations
+       SET name = $2, address = $3, latitude = $4, longitude = $5,
+           description = $6, device_id = $7, is_active = $8, updated_at = NOW()
+       WHERE id = $1`,
+      [
+        id,
+        data.name,
+        data.address,
+        data.latitude ?? null,
+        data.longitude ?? null,
+        data.description ?? '',
+        nextDeviceId,
+        data.isActive ?? existing.isActive,
+      ]
+    );
+
+    // Jika ESP32 lama dilepas dari lokasi ini, bersihkan label lokasi di devices tanpa menghapus sensor_readings
+    if (existing.deviceId && existing.deviceId !== nextDeviceId) {
+      await pool.query(
+        `UPDATE devices SET location_name = '', address = '', updated_at = NOW() WHERE id = $1`,
+        [existing.deviceId]
+      );
+      await this.insertEvent(
+        existing.deviceId,
+        'LOCATION_UNASSIGNED',
+        `Perangkat dilepas dari lokasi "${existing.name}". Riwayat pengukuran tetap aman.`,
+        { previousLocation: existing.name },
+        adminUserId
+      );
+    }
+
+    if (nextDeviceId) {
+      await pool.query(
+        `UPDATE devices
+         SET location_name = $2, address = $3, latitude = $4, longitude = $5, updated_at = NOW()
+         WHERE id = $1`,
+        [nextDeviceId, data.name, data.address, data.latitude ?? null, data.longitude ?? null]
+      );
+      await this.insertEvent(
+        nextDeviceId,
+        'LOCATION_UPDATED',
+        `Lokasi pemasangan diperbarui menjadi "${data.name}". Riwayat data sensor tetap dipertahankan.`,
+        { locationName: data.name, address: data.address },
+        adminUserId
+      );
+    }
+
+    return this.getLocationById(id);
+  },
+
+  async deleteLocation(id, adminUserId) {
+    const pool = getPool();
+    const existing = await this.getLocationById(id);
+    if (!existing) return { deleted: false };
+
+    if (existing.deviceId) {
+      await pool.query(
+        `UPDATE devices SET location_name = '', address = '', updated_at = NOW() WHERE id = $1`,
+        [existing.deviceId]
+      );
+      await this.insertEvent(
+        existing.deviceId,
+        'LOCATION_REMOVED',
+        `Lokasi "${existing.name}" dihapus oleh Admin. Perangkat kembali tersedia dan riwayat pengukuran tetap tersimpan.`,
+        { previousLocation: existing.name },
+        adminUserId
+      );
+    }
+
+    await pool.query('DELETE FROM locations WHERE id = $1', [id]);
+    return { deleted: true };
+  },
+
+  // ===================== DEVICES =====================
+  async listDevices({ includeInactive = true, onlyAssignedActive = false } = {}) {
+    const conds = [];
+    if (!includeInactive) conds.push('d.is_active = TRUE');
+    if (onlyAssignedActive) conds.push('l.id IS NOT NULL AND l.is_active = TRUE AND d.is_active = TRUE');
+    const whereClause = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+
+    const { rows } = await getPool().query(
+      `${DEVICE_SELECT} ${whereClause} ORDER BY d.is_active DESC, d.created_at ASC`
     );
     return rows.map(mapDevice);
   },
 
   async getDeviceById(id) {
-    const { rows } = await getPool().query(
-      `SELECT d.*,
-              (SELECT COUNT(*)::int FROM sensor_readings sr WHERE sr.device_id = d.id) AS reading_count
-       FROM devices d
-       WHERE d.id = $1
-       LIMIT 1`,
-      [id]
-    );
+    const { rows } = await getPool().query(`${DEVICE_SELECT} WHERE d.id = $1 LIMIT 1`, [id]);
     return mapDevice(rows[0]);
   },
 
   async getDeviceByCode(deviceCode) {
     const { rows } = await getPool().query(
-      `SELECT d.*,
-              (SELECT COUNT(*)::int FROM sensor_readings sr WHERE sr.device_id = d.id) AS reading_count
-       FROM devices d
-       WHERE UPPER(d.device_code) = UPPER($1)
-       LIMIT 1`,
+      `${DEVICE_SELECT} WHERE UPPER(d.device_code) = UPPER($1) LIMIT 1`,
       [deviceCode]
     );
     return mapDevice(rows[0]);
@@ -161,12 +371,12 @@ export const pgRepository = {
         description, sensors, status, is_active
       )
       VALUES (UPPER($1), $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)
-      RETURNING *`,
+      RETURNING id`,
       [
         data.deviceCode,
         data.name,
-        data.locationName,
-        data.address,
+        data.locationName || '',
+        data.address || '',
         data.latitude ?? null,
         data.longitude ?? null,
         data.description || '',
@@ -175,8 +385,14 @@ export const pgRepository = {
         data.status !== 'inactive',
       ]
     );
-    const created = mapDevice({ ...rows[0], reading_count: 0 });
-    await this.insertEvent(created.id, 'CREATED', `Perangkat baru ${created.deviceCode} ditambahkan di lokasi ${created.locationName}.`, { locationName: created.locationName }, adminUserId);
+    const created = await this.getDeviceById(rows[0].id);
+    await this.insertEvent(
+      created.id,
+      'CREATED',
+      `Perangkat ESP32 ${created.deviceCode} (${created.name}) ditambahkan ke inventaris.`,
+      {},
+      adminUserId
+    );
     return created;
   },
 
@@ -187,7 +403,7 @@ export const pgRepository = {
     const isActive = data.status === 'inactive' ? false : data.isActive ?? existing.isActive;
     const nextStatus = isActive === false ? 'inactive' : data.status || existing.status;
 
-    const { rows } = await getPool().query(
+    await getPool().query(
       `UPDATE devices
        SET name = $2,
            location_name = $3,
@@ -199,15 +415,14 @@ export const pgRepository = {
            status = $9,
            is_active = $10,
            updated_at = NOW()
-       WHERE id = $1
-       RETURNING *`,
+       WHERE id = $1`,
       [
         id,
         data.name,
-        data.locationName,
-        data.address,
-        data.latitude ?? null,
-        data.longitude ?? null,
+        data.locationName ?? existing.locationName,
+        data.address ?? existing.address,
+        data.latitude ?? existing.latitude,
+        data.longitude ?? existing.longitude,
         data.description ?? '',
         JSON.stringify(data.sensors),
         nextStatus,
@@ -215,37 +430,27 @@ export const pgRepository = {
       ]
     );
 
-    const updated = mapDevice({ ...rows[0], reading_count: existing.readingCount });
-
-    const locationChanged =
-      existing.locationName !== updated.locationName ||
-      existing.address !== updated.address ||
-      existing.latitude !== updated.latitude ||
-      existing.longitude !== updated.longitude;
-
-    if (locationChanged) {
-      await this.insertEvent(
-        id,
-        'LOCATION_UPDATED',
-        `Lokasi pemasangan diubah dari "${existing.locationName}" ke "${updated.locationName}". Riwayat data sensor tetap dipertahankan.`,
-        {
-          previousLocation: existing.locationName,
-          newLocation: updated.locationName,
-          previousAddress: existing.address,
-          newAddress: updated.address,
-        },
-        adminUserId
-      );
-    } else {
-      await this.insertEvent(
-        id,
-        'CONFIG_UPDATED',
-        `Konfigurasi perangkat ${updated.deviceCode} diperbarui.`,
-        { status: updated.status },
-        adminUserId
+    if (existing.locationId && data.locationName) {
+      await getPool().query(
+        `UPDATE locations SET name = $2, address = $3, latitude = $4, longitude = $5, updated_at = NOW() WHERE id = $1`,
+        [
+          existing.locationId,
+          data.locationName,
+          data.address ?? existing.address,
+          data.latitude ?? existing.latitude,
+          data.longitude ?? existing.longitude,
+        ]
       );
     }
 
+    const updated = await this.getDeviceById(id);
+    await this.insertEvent(
+      id,
+      'CONFIG_UPDATED',
+      `Konfigurasi perangkat ${updated.deviceCode} diperbarui.`,
+      { status: updated.status },
+      adminUserId
+    );
     return updated;
   },
 
@@ -254,11 +459,8 @@ export const pgRepository = {
     if (!existing) return null;
 
     const nextStatus = isActive ? 'online' : 'inactive';
-    const { rows } = await getPool().query(
-      `UPDATE devices
-       SET is_active = $2, status = $3, updated_at = NOW()
-       WHERE id = $1
-       RETURNING *`,
+    await getPool().query(
+      `UPDATE devices SET is_active = $2, status = $3, updated_at = NOW() WHERE id = $1`,
       [id, isActive, nextStatus]
     );
 
@@ -272,7 +474,7 @@ export const pgRepository = {
       adminUserId
     );
 
-    return mapDevice({ ...rows[0], reading_count: existing.readingCount });
+    return this.getDeviceById(id);
   },
 
   async deleteDevice(id) {
@@ -334,9 +536,10 @@ export const pgRepository = {
       where = 'WHERE sr.device_id = $1';
     }
     const { rows } = await getPool().query(
-      `SELECT sr.*, d.device_code, d.name AS device_name, d.location_name
+      `SELECT sr.*, d.device_code, d.name AS device_name, COALESCE(l.name, d.location_name) AS location_name
        FROM sensor_readings sr
        JOIN devices d ON d.id = sr.device_id
+       LEFT JOIN locations l ON l.device_id = d.id
        ${where}
        ORDER BY sr.recorded_at DESC
        LIMIT 1`,
@@ -392,9 +595,10 @@ export const pgRepository = {
 
     const limitParams = [...params, Number(limit)];
     const { rows } = await getPool().query(
-      `SELECT sr.*, d.device_code, d.name AS device_name, d.location_name
+      `SELECT sr.*, d.device_code, d.name AS device_name, COALESCE(l.name, d.location_name) AS location_name
        FROM sensor_readings sr
        JOIN devices d ON d.id = sr.device_id
+       LEFT JOIN locations l ON l.device_id = d.id
        ${where}
        ORDER BY sr.recorded_at ${safeOrder}
        LIMIT $${limitParams.length}`,
@@ -496,15 +700,16 @@ export const pgRepository = {
   },
 
   async getSystemMetrics() {
-    const [devRes, readRes] = await Promise.all([
+    const [devRes, locRes, readRes] = await Promise.all([
       getPool().query('SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE is_active)::int AS active FROM devices'),
+      getPool().query('SELECT COUNT(*)::int AS total FROM locations WHERE is_active = TRUE'),
       getPool().query('SELECT COUNT(*)::int AS total FROM sensor_readings'),
     ]);
     return {
       totalDevices: devRes.rows[0].total,
       activeDevices: devRes.rows[0].active,
+      activeLocations: locRes.rows[0].total,
       totalReadings: readRes.rows[0].total,
     };
   },
 };
-

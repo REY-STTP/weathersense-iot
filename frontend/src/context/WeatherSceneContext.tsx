@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { sensorService } from '../services/sensorService';
+import { deviceService } from '../services/deviceService';
 import { getSocket } from '../services/socketService';
 import {
   resolveWeatherSceneFromSensor,
@@ -7,7 +8,7 @@ import {
   type WeatherSceneKey,
   type WeatherSceneMeta,
 } from '../utils/weatherScene';
-import type { EnvironmentAnalysis, SensorReading } from '../types';
+import type { Device, EnvironmentAnalysis, SensorReading } from '../types';
 
 interface WeatherSceneContextValue {
   autoSceneKey: WeatherSceneKey;
@@ -16,6 +17,10 @@ interface WeatherSceneContextValue {
   manualPreviewScene: WeatherSceneKey | null;
   setManualPreviewScene: (key: WeatherSceneKey | null) => void;
   syncFromSensor: (reading: SensorReading | null, analysis?: EnvironmentAnalysis | null) => void;
+  devices: Device[];
+  selectedDeviceId: string;
+  setSelectedDeviceId: (id: string) => void;
+  setDevices: React.Dispatch<React.SetStateAction<Device[]>>;
 }
 
 const WeatherSceneContext = createContext<WeatherSceneContextValue | undefined>(undefined);
@@ -25,6 +30,8 @@ export const WeatherSceneProvider: React.FC<{ children: React.ReactNode }> = ({ 
     resolveWeatherSceneFromSensor(null)
   );
   const [manualPreviewScene, setManualPreviewScene] = useState<WeatherSceneKey | null>(null);
+  const [devices, setDevices] = useState<Device[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
 
   const syncFromSensor = useCallback(
     (reading: SensorReading | null, analysis?: EnvironmentAnalysis | null) => {
@@ -33,13 +40,31 @@ export const WeatherSceneProvider: React.FC<{ children: React.ReactNode }> = ({ 
     []
   );
 
-  // Inisialisasi latar cuaca saat pertama kali membuka rute publik mana pun
+  const refreshPublicDevices = useCallback(() => {
+    deviceService
+      .listPublic()
+      .then((res) => {
+        setDevices(res.devices);
+        setSelectedDeviceId((prev) => {
+          if (res.devices.length === 0) return '';
+          if (prev && res.devices.some((d) => d.id === prev)) return prev;
+          return res.devices[0].id;
+        });
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     let active = true;
+    refreshPublicDevices();
+
     sensorService
       .getDashboard()
       .then((res) => {
-        if (active && res.latestReading) {
+        if (!active) return;
+        if (res.devices?.length) setDevices(res.devices);
+        if (res.activeDevice) setSelectedDeviceId((prev) => prev || res.activeDevice!.id);
+        if (res.latestReading) {
           setAutoSceneKey(resolveWeatherSceneFromSensor(res.latestReading, res.analysis));
         }
       })
@@ -51,16 +76,25 @@ export const WeatherSceneProvider: React.FC<{ children: React.ReactNode }> = ({ 
       analysis?: EnvironmentAnalysis | null;
     }) => {
       if (payload?.reading) {
-        setAutoSceneKey(resolveWeatherSceneFromSensor(payload.reading, payload.analysis));
+        setSelectedDeviceId((currentId) => {
+          if (!currentId || payload.reading.deviceId === currentId) {
+            setAutoSceneKey(resolveWeatherSceneFromSensor(payload.reading, payload.analysis));
+          }
+          return currentId;
+        });
       }
     };
 
+    const handleDeviceUpdated = () => refreshPublicDevices();
+
     socket.on('sensor:update', handleUpdate);
+    socket.on('device:updated', handleDeviceUpdated);
     return () => {
       active = false;
       socket.off('sensor:update', handleUpdate);
+      socket.off('device:updated', handleDeviceUpdated);
     };
-  }, []);
+  }, [refreshPublicDevices]);
 
   const activeSceneKey = manualPreviewScene ?? autoSceneKey;
   const scene = WEATHER_SCENES[activeSceneKey];
@@ -74,6 +108,10 @@ export const WeatherSceneProvider: React.FC<{ children: React.ReactNode }> = ({ 
         manualPreviewScene,
         setManualPreviewScene,
         syncFromSensor,
+        devices,
+        selectedDeviceId,
+        setSelectedDeviceId,
+        setDevices,
       }}
     >
       {children}

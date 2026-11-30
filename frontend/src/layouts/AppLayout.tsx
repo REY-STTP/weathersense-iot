@@ -8,7 +8,6 @@ import {
   Cpu,
   History,
   LayoutDashboard,
-  LogIn,
   LogOut,
   Menu,
   Moon,
@@ -21,14 +20,13 @@ import {
 import { FloatingBackground } from '../components/glass/FloatingBackground';
 import { ScenicWeatherBackground } from '../components/glass/ScenicWeatherBackground';
 import { WeatherSenseLogo } from '../components/ui/WeatherSenseLogo';
-import { WeatherConditionIcon } from '../components/ui/WeatherIcons';
+import { LocationSearchBar } from '../components/ui/LocationSearchBar';
 import { ThemeToggleButton } from '../components/ui/GlassPrimitives';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
-import { useWeatherScene } from '../context/WeatherSceneContext';
 import { useLiveClock } from '../hooks/useLiveClock';
-import { formatFullDateID, formatTimeSeconds } from '../utils/formatters';
+import { formatCompactDateID, formatFullDateID, formatTimeSeconds, formatTimeShort } from '../utils/formatters';
 
 interface NavItem {
   to: string;
@@ -59,15 +57,11 @@ const PAGE_TITLES: Record<string, string> = {
 export const AppLayout: React.FC = () => {
   const { user, isAdmin, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const { scene, activeSceneKey } = useWeatherScene();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
   const now = useLiveClock();
   const [drawerOpen, setDrawerOpen] = useState(false);
-
-  const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
-  const isHomeRoute = location.pathname === '/';
 
   const currentTitle = location.pathname.startsWith('/devices/')
     ? 'Detail Perangkat IoT'
@@ -83,125 +77,71 @@ export const AppLayout: React.FC = () => {
   };
 
   /* ============================================================================
-   * LAYOUT HALAMAN USER / PUBLIK (KONSISTEN DI SEMUA HALAMAN PUBLIK):
-   * - Tanpa sidebar, latar foto pemandangan cuaca dinamis, kapsul Liquid Glass
+   * LAYOUT HALAMAN USER / PUBLIK (1 HALAMAN TUNGGAL BERANDA MONITORING):
+   * - Tanpa sidebar dan tanpa menu multi-halaman
+   * - Latar foto pemandangan cuaca dinamis + header kapsul Liquid Glass minimalis
    * ============================================================================ */
   if (!isAdmin) {
     return (
       <div className="scenic-shell relative min-h-screen w-full overflow-x-hidden">
         <ScenicWeatherBackground />
 
-        {/* Floating Liquid Glass Top Header */}
-        <header className="sticky top-0 z-30 px-3 pt-2.5 sm:px-5 sm:pt-3">
-          <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-2.5 liquid-glass-nav px-3.5 py-2 sm:px-4">
-            <Link to="/" className="shrink-0">
-              <WeatherSenseLogo size="sm" variant="scenic" />
-            </Link>
+        {/* Floating Liquid Glass Top Header — Logo, Search Lokasi (Center), Jam & Tanggal + Tema */}
+        <header className="sticky top-0 z-30 mx-auto w-full max-w-[1440px] px-4 pt-3 sm:px-6 lg:px-10">
+          <div className="liquid-glass-nav px-4 py-2.5 sm:px-5">
+            <div className="grid grid-cols-2 items-center gap-3 md:grid-cols-[1fr_minmax(260px,420px)_1fr]">
+              {/* Kiri: Logo & Nama */}
+              <div className="flex items-center justify-start">
+                <Link to="/" className="shrink-0">
+                  <WeatherSenseLogo size="sm" variant="scenic" />
+                </Link>
+              </div>
 
-            {/* Navigasi Kapsul Publik */}
-            <nav
-              aria-label="Navigasi publik"
-              className="hidden md:flex items-center gap-1 rounded-full border border-white/20 bg-white/10 p-1"
-            >
-              {visibleItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.to === '/'}
-                    className={({ isActive }) =>
-                      `inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 ${
-                        isActive
-                          ? 'bg-white text-navy-900 shadow-md'
-                          : 'text-white/90 hover:bg-white/15 hover:text-white'
-                      }`
-                    }
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{item.shortLabel}</span>
-                  </NavLink>
-                );
-              })}
-            </nav>
+              {/* Tengah: Search Bar Pencarian Lokasi (Desktop & Tablet) */}
+              <div className="hidden md:flex items-center justify-center">
+                <LocationSearchBar />
+              </div>
 
-            {/* Indikator Cuaca + Jam + Toggle Tema + Masuk Admin */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              <span className="hidden xl:inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white/90">
-                <WeatherConditionIcon sceneKey={activeSceneKey} size="sm" withBadge={false} />
-                {scene.shortLabel}
-              </span>
+              {/* Kanan: Jam & Tanggal Minimalis (Gaya macOS) + Tombol Ikon Tema */}
+              <div className="flex items-center justify-end gap-3 shrink-0">
+                <div className="flex items-center gap-2 text-xs tabular-nums text-white/95 select-none">
+                  <span className="hidden sm:inline font-medium text-white/75">
+                    {formatCompactDateID(now)}
+                  </span>
+                  <span className="font-semibold tracking-tight text-sm text-white">
+                    {formatTimeShort(now)}
+                  </span>
+                </div>
 
-              <span className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-medium tabular-nums text-white/90">
-                <Clock className="h-3.5 w-3.5 text-sky-200" />
-                {formatTimeSeconds(now)} WIB
-              </span>
+                <span className="h-4 w-px bg-white/25" aria-hidden="true" />
 
-              <button
-                type="button"
-                onClick={toggleTheme}
-                title={theme === 'light' ? 'Beralih ke Mode Gelap' : 'Beralih ke Mode Terang'}
-                aria-label={theme === 'light' ? 'Beralih ke Mode Gelap' : 'Beralih ke Mode Terang'}
-                className="liquid-glass-pill inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center text-white"
-              >
-                {theme === 'light' ? (
-                  <Moon className="h-4 w-4" />
-                ) : (
-                  <Sun className="h-4 w-4 text-amber-300" />
-                )}
-              </button>
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  title={theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}
+                  aria-label={theme === 'light' ? 'Beralih ke Mode Gelap' : 'Beralih ke Mode Terang'}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white transition-all hover:bg-white/25 active:scale-95"
+                >
+                  {theme === 'light' ? (
+                    <Moon className="h-4 w-4" />
+                  ) : (
+                    <Sun className="h-4 w-4 text-amber-300" />
+                  )}
+                </button>
+              </div>
+            </div>
 
-              <Link
-                to="/login"
-                className="liquid-glass-pill inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-semibold text-white hover:bg-white/30"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Masuk Admin</span>
-              </Link>
+            {/* Search Bar Mobile (di bawah baris atas saat layar kecil) */}
+            <div className="mt-2.5 flex justify-center md:hidden">
+              <LocationSearchBar />
             </div>
           </div>
         </header>
 
-        {/* Konten Utama Publik — lebar & kepadatan konsisten di seluruh rute */}
-        <main className="mx-auto w-full max-w-[1280px] px-3 py-3.5 pb-24 sm:px-5 sm:py-4 md:pb-8">
-          {!isHomeRoute && (
-            <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 px-1 text-white">
-              <div>
-                <h1 className="text-lg sm:text-xl font-bold sf-display scenic-text-shadow">
-                  {currentTitle}
-                </h1>
-                <p className="text-xs text-white/80 scenic-text-shadow">
-                  {formatFullDateID(now)} • {formatTimeSeconds(now)} WIB
-                </p>
-              </div>
-            </div>
-          )}
+        {/* Konten Utama Tunggal Publik */}
+        <main className="mx-auto w-full max-w-[1440px] px-4 py-4 pb-8 sm:px-6 lg:px-10">
           <Outlet />
         </main>
-
-        {/* Mobile Floating Liquid Glass Dock */}
-        <nav aria-label="Navigasi cepat mobile" className="fixed bottom-2.5 left-3 right-3 z-30 md:hidden">
-          <div className="liquid-glass-nav mx-auto flex max-w-md items-center justify-around px-1.5 py-1.5">
-            {visibleItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/'}
-                  className={({ isActive }) =>
-                    `flex flex-col items-center gap-0.5 rounded-2xl px-3.5 py-1.5 text-[10px] font-semibold transition-all ${
-                      isActive ? 'bg-white text-navy-900 shadow-md' : 'text-white/85 hover:text-white'
-                    }`
-                  }
-                >
-                  <Icon className="h-4 w-4" />
-                  <span>{item.shortLabel}</span>
-                </NavLink>
-              );
-            })}
-          </div>
-        </nav>
       </div>
     );
   }
@@ -248,7 +188,7 @@ export const AppLayout: React.FC = () => {
     <div className="relative min-h-screen w-full overflow-x-hidden">
       <FloatingBackground />
 
-      <div className="mx-auto flex min-h-screen max-w-[1560px]">
+      <div className="mx-auto flex min-h-screen w-full max-w-[1520px]">
         <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col p-3.5">
           <div className="glass-card-strong sticky top-3.5 flex h-[calc(100vh-1.75rem)] flex-col justify-between p-4">
             <div>

@@ -357,9 +357,15 @@
     color: rgba(255, 255, 255, 0.88) !important;
   }
 
-  .scenic-shell .text-navy-900,
-  .scenic-shell .text-navy-800 {
+  .scenic-shell .text-navy-900:not(.bg-white),
+  .scenic-shell .text-navy-800:not(.bg-white) {
     color: #ffffff !important;
+  }
+
+  /* Pastikan tombol kapsul aktif berlatar putih selalu menampilkan teks & ikon navy tajam */
+  .scenic-shell .bg-white,
+  .scenic-shell .bg-white * {
+    color: #131d42 !important;
   }
 
   .scenic-shell .text-orange-600 {

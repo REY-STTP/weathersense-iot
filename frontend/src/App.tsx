@@ -26,19 +26,47 @@ export const App: React.FC = () => {
                 {/* Login Khusus Admin */}
                 <Route path="/login" element={<LoginPage />} />
 
-                {/* Aplikasi Utama (Publik: tanpa sidebar + latar pemandangan cuaca dinamis) */}
+                {/* Aplikasi Utama: User/Publik hanya memiliki 1 halaman Beranda Monitoring (/) */}
                 <Route element={<AppLayout />}>
                   <Route path="/" element={<DashboardPage />} />
-                  <Route path="/live" element={<LiveMonitoringPage />} />
-                  <Route path="/history" element={<HistoricalDataPage />} />
-                  <Route path="/analysis" element={<WeatherPredictionPage />} />
-                  <Route path="/devices/:id" element={<DeviceDetailPage />} />
 
-                  {/* Rute Khusus Admin (dilindungi frontend & backend) */}
+                  {/* Halaman lanjutan khusus Admin */}
+                  <Route
+                    path="/live"
+                    element={
+                      <AdminRoute redirectTo="/">
+                        <LiveMonitoringPage />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="/history"
+                    element={
+                      <AdminRoute redirectTo="/">
+                        <HistoricalDataPage />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="/analysis"
+                    element={
+                      <AdminRoute redirectTo="/">
+                        <WeatherPredictionPage />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="/devices/:id"
+                    element={
+                      <AdminRoute redirectTo="/">
+                        <DeviceDetailPage />
+                      </AdminRoute>
+                    }
+                  />
                   <Route
                     path="/devices"
                     element={
-                      <AdminRoute>
+                      <AdminRoute redirectTo="/login">
                         <DeviceManagementPage />
                       </AdminRoute>
                     }
@@ -46,7 +74,7 @@ export const App: React.FC = () => {
                   <Route
                     path="/settings"
                     element={
-                      <AdminRoute>
+                      <AdminRoute redirectTo="/login">
                         <SettingsPage />
                       </AdminRoute>
                     }

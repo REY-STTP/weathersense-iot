@@ -1,66 +1,87 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
-  Activity,
-  ArrowUpRight,
-  BarChart3,
-  Clock,
-  Compass,
-  Cpu,
-  FlaskConical,
-  Image as ImageIcon,
+  Droplets,
+  Gauge,
   MapPin,
-  Radio,
-  RefreshCw,
-  Sparkles,
+  Minus,
+  Sun,
   TrendingDown,
   TrendingUp,
-  Minus,
+  Wind,
 } from 'lucide-react';
 import { useWeatherScene } from '../../context/WeatherSceneContext';
-import { WEATHER_SCENES, WEATHER_SCENE_LIST, type WeatherSceneKey } from '../../utils/weatherScene';
+import { sensorService } from '../../services/sensorService';
 import { CombinedSensorChart, SingleSensorChart } from '../charts/SensorChart';
 import { SensorIconBadge, WeatherConditionIcon } from '../ui/WeatherIcons';
 import {
   formatIntegerID,
   formatNumberID,
-  formatRelativeTimeID,
   formatTimeShort,
 } from '../../utils/formatters';
-import type { DashboardPayload } from '../../types';
+import type { DashboardPayload, SensorReading } from '../../types';
 
 interface UserWeatherViewProps {
   data: DashboardPayload;
   selectedDeviceId: string;
-  onSelectDevice: (id: string) => void;
-  onRefresh: () => void;
   socketConnected: boolean;
 }
 
 type ChartTab = 'combined' | 'temperature' | 'humidity' | 'lightRaw';
+const RANGE_OPTIONS = [1, 6, 12, 24] as const;
 
 /**
- * Halaman User (Publik) bergaya Bento Grid Apple Weather × Liquid Glass:
- * - Tanpa sidebar, padat, informatif, konsisten dengan seluruh halaman publik
- * - Menampilkan Lokasi Cuaca, Suhu Utama SF Pro, 4 Kartu Sensor/Indikasi, Grafik Ringkas 6 Jam, & Info Stasiun
+ * Halaman Tunggal Monitoring User (Publik) — Minimalis Apple Weather × Liquid Glass
  */
 export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
   data,
   selectedDeviceId,
-  onSelectDevice,
-  onRefresh,
   socketConnected,
 }) => {
-  const { activeDevice, devices, latestReading, recentReadings, analysis } = data;
-  const {
-    autoSceneKey,
-    activeSceneKey,
-    scene,
-    manualPreviewScene,
-    setManualPreviewScene,
-  } = useWeatherScene();
+  const { activeDevice, latestReading, recentReadings, analysis } = data;
+  const { activeSceneKey } = useWeatherScene();
   const [chartTab, setChartTab] = useState<ChartTab>('combined');
+  const [rangeHours, setRangeHours] = useState<number>(6);
+  const [rangeReadings, setRangeReadings] = useState<SensorReading[] | null>(null);
+
+  useEffect(() => {
+    if (rangeHours === 6) {
+      setRangeReadings(null);
+      return;
+    }
+    let cancelled = false;
+    sensorService
+      .getLiveMonitoring(selectedDeviceId || undefined, rangeHours)
+      .then((res) => {
+        if (!cancelled) setRangeReadings(res.readings);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [rangeHours, selectedDeviceId]);
+
+  const chartReadings = useMemo(() => {
+    if (rangeHours === 6 || !rangeReadings) return recentReadings;
+    if (!latestReading) return rangeReadings;
+    const last = rangeReadings[rangeReadings.length - 1];
+    if (last && String(last.id) === String(latestReading.id)) return rangeReadings;
+    return [...rangeReadings, latestReading];
+  }, [rangeHours, rangeReadings, recentReadings, latestReading]);
+
+  const summaryPeriod = useMemo(() => {
+    const source = chartReadings.length > 0 ? chartReadings : latestReading ? [latestReading] : [];
+    if (source.length === 0) {
+      return { tempMax: null, tempMin: null, humAvg: null };
+    }
+    const temps = source.map((r) => r.temperature);
+    const hums = source.map((r) => r.humidity);
+    return {
+      tempMax: Math.max(...temps),
+      tempMin: Math.min(...temps),
+      humAvg: hums.reduce((a, b) => a + b, 0) / hums.length,
+    };
+  }, [chartReadings, latestReading]);
 
   const renderDeltaBadge = (trend: string | undefined, text: string) => {
     const Icon =
@@ -77,82 +98,84 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
     );
   };
 
+  if (!activeDevice) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4 }}
+        className="mx-auto mt-6 max-w-2xl"
+      >
+        <div className="liquid-glass-card flex flex-col items-center p-8 sm:p-12 text-center text-white">
+          <div className="relative z-10 flex flex-col items-center">
+            <WeatherConditionIcon sceneKey={activeSceneKey} size="xl" />
+            <h1 className="mt-5 text-2xl sm:text-3xl font-semibold tracking-tight sf-display scenic-text-shadow">
+              Belum Ada Lokasi Pemantauan
+            </h1>
+            <p className="mt-2.5 max-w-md text-xs sm:text-sm leading-relaxed text-white/80">
+              Lokasi dan perangkat sensor ESP32 belum diatur oleh Administrator. Data suhu, kelembapan, intensitas cahaya, dan grafik tren akan tampil otomatis di sini setelah lokasi ditambahkan.
+            </p>
+
+            <div className="mt-7 grid w-full grid-cols-2 gap-2.5 sm:grid-cols-4 text-left">
+              {[
+                { label: 'Suhu', value: '— °C' },
+                { label: 'Kelembapan', value: '— %' },
+                { label: 'Cahaya LDR', value: '— ADC' },
+                { label: 'Kondisi', value: 'Menunggu' },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="rounded-2xl border border-white/20 bg-white/10 p-3 text-center"
+                >
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-white/65">
+                    {item.label}
+                  </p>
+                  <p className="mt-1 text-sm font-medium text-white/90">{item.value}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </motion.div>
+    );
+  }
+
   return (
     <div className="space-y-3.5">
-      {/* ===== BARIS 1: BENTO UTAMA (HERO LOKASI+SUHU + 4 KARTU SENSOR PADAT) ===== */}
+      {/* ===== BARIS 1: HERO LOKASI & SUHU MINIMALIS + 4 KARTU PARAMETER ===== */}
       <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-        {/* KIRI: Kartu Hero Lokasi Cuaca & Suhu Utama (5 Kolom) */}
+        {/* KIRI: Kartu Hero Minimalis (5 Kolom) */}
         <motion.section
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4 }}
-          className="liquid-glass-card flex flex-col justify-between p-5 text-white lg:col-span-5"
+          className="liquid-glass-card flex flex-col justify-between p-6 text-white lg:col-span-5"
         >
+          {/* Lokasi & Alamat Bersih */}
           <div className="relative z-10">
-            {/* Baris Atas: Pemilih Lokasi & Refresh */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-white/25 bg-white/15 px-3 py-1 text-xs font-semibold">
-                <MapPin className="h-3.5 w-3.5 shrink-0 text-sky-200" />
-                {devices.length > 1 ? (
-                  <select
-                    aria-label="Pilih lokasi stasiun cuaca"
-                    value={selectedDeviceId}
-                    onChange={(e) => onSelectDevice(e.target.value)}
-                    className="max-w-[200px] truncate bg-transparent pr-1 font-semibold text-white outline-none cursor-pointer [&>option]:bg-navy-900 [&>option]:text-white"
-                  >
-                    {devices.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.locationName} ({d.deviceCode})
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="truncate">{activeDevice?.locationName || 'Lokasi Stasiun'}</span>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-white">
+                  <MapPin className="h-4 w-4 shrink-0 text-sky-200" />
+                  <h1 className="truncate text-xl sm:text-2xl font-semibold tracking-tight sf-display scenic-text-shadow">
+                    {activeDevice?.locationName || 'WeatherSense'}
+                  </h1>
+                </div>
+                {activeDevice && (
+                  <p className="mt-1 pl-5 text-xs text-white/70 line-clamp-1">
+                    {activeDevice.address}
+                  </p>
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={onRefresh}
-                title="Segarkan data sensor"
-                aria-label="Segarkan data sensor"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white/90 hover:bg-white/25 transition-colors"
+              <span
+                title={
+                  activeDevice?.status === 'online'
+                    ? 'Stasiun aktif menerima data'
+                    : 'Stasiun sedang offline'
+                }
+                className="mt-1.5 inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-white/75"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {/* Judul Lokasi & Alamat */}
-            <div className="mt-3.5">
-              <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight sf-display scenic-text-shadow leading-tight">
-                {activeDevice?.locationName || 'WeatherSense Station'}
-              </h1>
-              {activeDevice && (
-                <p className="mt-0.5 text-xs text-white/75 line-clamp-1">
-                  {activeDevice.name} • {activeDevice.address}
-                </p>
-              )}
-            </div>
-
-            {/* Suhu Besar SF Pro + Ikon Cuaca Proper */}
-            <div className="mt-5 flex items-center justify-between gap-3">
-              <div>
-                <div className="flex items-start leading-none">
-                  <span className="sf-temp-hero text-[74px] sm:text-[84px] text-white">
-                    {formatNumberID(latestReading?.temperature, 1)}
-                  </span>
-                  <span className="mt-1 text-3xl sm:text-4xl font-extralight text-white/85">°C</span>
-                </div>
-                <p className="mt-2 text-base sm:text-lg font-semibold text-white sf-display">
-                  {analysis?.condition || latestReading?.environmentCondition || 'Kondisi Stabil'}
-                </p>
-              </div>
-              <WeatherConditionIcon sceneKey={activeSceneKey} size="xl" />
-            </div>
-
-            {/* Status Ringkas (ESP32, Sumber Data Jujur, Pembaruan) */}
-            <div className="mt-4 flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-1">
                 <span
                   className={`h-2 w-2 rounded-full ${
                     activeDevice?.status === 'online'
@@ -160,72 +183,50 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
                       : 'bg-slate-300'
                   }`}
                 />
-                ESP32 {activeDevice?.status === 'online' ? 'Online' : activeDevice?.status || 'Offline'}
+                {activeDevice?.status === 'online' ? 'Aktif' : 'Offline'}
               </span>
+            </div>
 
-              <span
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 ${
-                  data.isSimulated
-                    ? 'border-amber-300/35 bg-amber-400/15 text-amber-100'
-                    : 'border-emerald-300/35 bg-emerald-400/15 text-emerald-100'
-                }`}
-              >
-                {data.isSimulated ? (
-                  <>
-                    <FlaskConical className="h-3 w-3 text-amber-300" />
-                    Data Simulasi
-                  </>
-                ) : (
-                  <>
-                    <Radio className="h-3 w-3 animate-pulse text-emerald-300" />
-                    Data Sensor ESP32
-                  </>
-                )}
-              </span>
-
-              <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-white/85">
-                <Clock className="h-3 w-3 text-sky-200" />
-                {latestReading
-                  ? `${formatTimeShort(latestReading.recordedAt)} (${formatRelativeTimeID(latestReading.recordedAt)})`
-                  : '—'}
-              </span>
+            {/* Suhu Utama SF Pro & Ikon Cuaca */}
+            <div className="mt-7 flex items-center justify-between gap-4">
+              <div>
+                <div className="flex items-start leading-none">
+                  <span className="sf-temp-hero text-[80px] sm:text-[92px] text-white">
+                    {formatNumberID(latestReading?.temperature, 1)}
+                  </span>
+                  <span className="mt-1.5 text-3xl sm:text-4xl font-extralight text-white/80">°C</span>
+                </div>
+                <p className="mt-2.5 text-lg font-medium text-white/95 sf-display">
+                  {analysis?.condition || latestReading?.environmentCondition || 'Kondisi Stabil'}
+                </p>
+              </div>
+              <WeatherConditionIcon sceneKey={activeSceneKey} size="xl" />
             </div>
           </div>
 
-          {/* Footer Hero: Switcher Latar Pemandangan (Otomatis sesuai sensor / Pratinjau) */}
-          <div className="relative z-10 mt-5 border-t border-white/20 pt-3.5">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-white/80 mb-2">
-              <span className="inline-flex items-center gap-1.5 font-semibold">
-                <ImageIcon className="h-3.5 w-3.5 text-sky-200" />
-                Suasana Latar: {manualPreviewScene ? `Pratinjau ${scene.label}` : `Otomatis (${scene.label})`}
-              </span>
+          {/* Footer Ultra-Ringkas Tanpa Kapsul Bertumpuk */}
+          <div className="relative z-10 mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-white/15 pt-3.5 text-xs text-white/80">
+            <div className="flex items-center gap-3 font-medium tabular-nums">
+              {summaryPeriod.tempMax !== null && summaryPeriod.tempMin !== null && (
+                <>
+                  <span>
+                    T: <strong className="text-white">{formatNumberID(summaryPeriod.tempMax, 1)}°</strong>
+                  </span>
+                  <span>
+                    R: <strong className="text-white">{formatNumberID(summaryPeriod.tempMin, 1)}°</strong>
+                  </span>
+                </>
+              )}
             </div>
-            <div className="flex flex-wrap gap-1">
-              <button
-                type="button"
-                onClick={() => setManualPreviewScene(null)}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all ${
-                  manualPreviewScene === null
-                    ? 'bg-white text-navy-900 shadow'
-                    : 'bg-white/10 text-white/85 hover:bg-white/20'
-                }`}
-              >
-                Otomatis ({WEATHER_SCENES[autoSceneKey].shortLabel})
-              </button>
-              {WEATHER_SCENE_LIST.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setManualPreviewScene(item.key as WeatherSceneKey)}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-all ${
-                    manualPreviewScene === item.key
-                      ? 'bg-white text-navy-900 shadow'
-                      : 'bg-white/10 text-white/80 hover:bg-white/20'
-                  }`}
-                >
-                  {item.shortLabel}
-                </button>
-              ))}
+
+            <div className="flex items-center gap-2 text-[11px] text-white/70">
+              {data.isSimulated && (
+                <span className="font-medium text-amber-200/90">Data Simulasi</span>
+              )}
+              {data.isSimulated && <span className="opacity-40">•</span>}
+              <span className="tabular-nums">
+                Diperbarui {latestReading ? formatTimeShort(latestReading.recordedAt) : '—'}
+              </span>
             </div>
           </div>
         </motion.section>
@@ -235,7 +236,7 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
           aria-label="Empat parameter utama WeatherSense"
           className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:col-span-7"
         >
-          {/* 1. Suhu Udara (DHT11) */}
+          {/* 1. Suhu Udara */}
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -282,7 +283,7 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
             </div>
           </motion.div>
 
-          {/* 2. Kelembapan Udara (DHT11) */}
+          {/* 2. Kelembapan Udara */}
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -327,7 +328,7 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
             </div>
           </motion.div>
 
-          {/* 3. Intensitas Cahaya (LDR ADC) */}
+          {/* 3. Intensitas Cahaya */}
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -339,7 +340,7 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
                 <p className="text-[11px] font-semibold uppercase tracking-[0.11em] text-white/75">
                   Intensitas Cahaya
                 </p>
-                <p className="text-[11px] text-white/60">Sensor LDR (ADC Relatif)</p>
+                <p className="text-[11px] text-white/60">Sensor LDR (Relatif)</p>
               </div>
               <SensorIconBadge kind="light" lightRaw={latestReading?.lightRaw} />
             </div>
@@ -374,7 +375,7 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
             </div>
           </motion.div>
 
-          {/* 4. Indikasi Kondisi Lingkungan (Algoritma 3 Sensor) */}
+          {/* 4. Indikasi Kondisi Lingkungan */}
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -386,7 +387,7 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
                 <p className="text-[11px] font-semibold uppercase tracking-[0.11em] text-white/75">
                   Indikasi Lingkungan
                 </p>
-                <p className="text-[11px] text-white/60">Algoritma Internal 3 Sensor</p>
+                <p className="text-[11px] text-white/60">Analisis Internal Lokal</p>
               </div>
               <WeatherConditionIcon sceneKey={activeSceneKey} size="md" />
             </div>
@@ -408,74 +409,87 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
                   style={{ width: `${analysis?.comfortIndex ?? 75}%` }}
                 />
               </div>
-              <div className="mt-1.5 flex items-center justify-between text-[11px] text-white/70">
-                <span>Tanpa Weather API eksternal</span>
-                <Link
-                  to="/analysis"
-                  className="inline-flex items-center gap-0.5 font-semibold text-white hover:underline"
-                >
-                  Analisis
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
+              <p className="mt-1.5 text-[11px] text-white/70">
+                Dihitung lokal dari 3 parameter sensor (tanpa API eksternal)
+              </p>
             </div>
           </motion.div>
         </section>
       </div>
 
-      {/* ===== BARIS 2: GRAFIK TREN RINGKAS 6 JAM + INFO STASIUN & SENSOR ===== */}
+      {/* ===== BARIS 2: GRAFIK TREN (1J/6J/12J/24J) + RINGKASAN KONDISI ===== */}
       <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-        {/* Grafik Ringkasan Sensor 6 Jam (8 Kolom) */}
         <motion.section
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.18 }}
           className="liquid-glass-card p-4 sm:p-5 text-white lg:col-span-8"
         >
-          <div className="relative z-10 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative z-10 flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
             <div>
               <h2 className="text-base font-semibold sf-display text-white">
-                Grafik Tren Sensor (6 Jam Terakhir)
+                Grafik Tren Cuaca ({rangeHours} Jam Terakhir)
               </h2>
               <p className="text-xs text-white/70">
-                Pembaruan otomatis real-time via Socket.IO ({recentReadings.length} sampel)
+                {socketConnected
+                  ? `Pembaruan otomatis real-time • ${chartReadings.length} pembacaan`
+                  : `Menampilkan ${chartReadings.length} pembacaan terbaru`}
               </p>
             </div>
-            <div className="flex flex-wrap gap-1 rounded-full border border-white/20 bg-white/10 p-1">
-              {(
-                [
-                  { id: 'combined', label: 'Gabungan' },
-                  { id: 'temperature', label: 'Suhu' },
-                  { id: 'humidity', label: 'Kelembapan' },
-                  { id: 'lightRaw', label: 'Cahaya ADC' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setChartTab(tab.id)}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all ${
-                    chartTab === tab.id
-                      ? 'bg-white text-navy-900 shadow'
-                      : 'text-white/80 hover:bg-white/15'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-0.5 rounded-full border border-white/20 bg-white/10 p-0.5">
+                {RANGE_OPTIONS.map((hrs) => (
+                  <button
+                    key={hrs}
+                    type="button"
+                    onClick={() => setRangeHours(hrs)}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all ${
+                      rangeHours === hrs
+                        ? 'bg-white text-navy-900 shadow'
+                        : 'text-white/80 hover:bg-white/15'
+                    }`}
+                  >
+                    {hrs}J
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap gap-0.5 rounded-full border border-white/20 bg-white/10 p-0.5">
+                {(
+                  [
+                    { id: 'combined', label: 'Gabungan' },
+                    { id: 'temperature', label: 'Suhu' },
+                    { id: 'humidity', label: 'Kelembapan' },
+                    { id: 'lightRaw', label: 'Cahaya' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setChartTab(tab.id)}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all ${
+                      chartTab === tab.id
+                        ? 'bg-white text-navy-900 shadow'
+                        : 'text-white/80 hover:bg-white/15'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
           <div className="relative z-10 mt-3.5">
             {chartTab === 'combined' ? (
-              <CombinedSensorChart readings={recentReadings} height={215} scenic />
+              <CombinedSensorChart readings={chartReadings} height={220} scenic />
             ) : (
-              <SingleSensorChart readings={recentReadings} metric={chartTab} height={215} scenic />
+              <SingleSensorChart readings={chartReadings} metric={chartTab} height={220} scenic />
             )}
           </div>
         </motion.section>
 
-        {/* Info Perangkat, Sensor Fisik & Akses Cepat (4 Kolom) */}
         <motion.section
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -483,92 +497,59 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
           className="liquid-glass-card flex flex-col justify-between p-4 sm:p-5 text-white lg:col-span-4"
         >
           <div className="relative z-10 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/25">
-                  <Cpu className="h-4 w-4 text-sky-200" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-semibold sf-display">Perangkat & Lokasi</h2>
-                  <p className="text-[11px] text-white/70">
-                    {socketConnected ? 'Aliran Socket.IO aktif' : 'Menghubungkan...'}
-                  </p>
-                </div>
+            <div className="flex items-center gap-2.5">
+              <SensorIconBadge kind="comfort" size="sm" />
+              <div>
+                <h2 className="text-sm font-semibold sf-display">Ringkasan Kondisi</h2>
+                <p className="text-[11px] text-white/70">Ikhtisar {rangeHours} jam terakhir</p>
               </div>
-              {activeDevice && (
-                <span className="rounded-lg border border-white/25 bg-white/15 px-2 py-0.5 font-mono text-[11px] font-bold">
-                  {activeDevice.deviceCode}
-                </span>
-              )}
             </div>
 
-            {activeDevice && (
-              <>
-                <div className="rounded-2xl border border-white/20 bg-white/10 p-3 text-xs space-y-1.5">
-                  <div className="flex items-center gap-1.5 font-semibold text-white">
-                    <Compass className="h-3.5 w-3.5 text-sky-200 shrink-0" />
-                    <span>
-                      {activeDevice.latitude !== null && activeDevice.longitude !== null
-                        ? `${activeDevice.latitude.toFixed(5)}, ${activeDevice.longitude.toFixed(5)}`
-                        : 'Koordinat belum diatur'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] leading-relaxed text-white/75">
-                    {activeDevice.address}
-                  </p>
-                </div>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-2xl border border-white/20 bg-white/10 p-2.5">
+                <p className="flex items-center gap-1 text-[10px] font-medium text-white/70">
+                  <Wind className="h-3 w-3 text-sky-200" /> Titik Embun
+                </p>
+                <p className="mt-1 text-base font-semibold tabular-nums">
+                  {analysis ? `${analysis.dewPointApprox}°C` : '—'}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/20 bg-white/10 p-2.5">
+                <p className="flex items-center gap-1 text-[10px] font-medium text-white/70">
+                  <Droplets className="h-3 w-3 text-sky-200" /> Rata² Kelembapan
+                </p>
+                <p className="mt-1 text-base font-semibold tabular-nums">
+                  {summaryPeriod.humAvg !== null ? `${formatNumberID(summaryPeriod.humAvg, 0)}%` : '—'}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/20 bg-white/10 p-2.5">
+                <p className="flex items-center gap-1 text-[10px] font-medium text-white/70">
+                  <Sun className="h-3 w-3 text-amber-200" /> Pencahayaan
+                </p>
+                <p className="mt-1 text-xs font-semibold leading-snug">
+                  {latestReading?.lightCategory || '—'}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/20 bg-white/10 p-2.5">
+                <p className="flex items-center gap-1 text-[10px] font-medium text-white/70">
+                  <Gauge className="h-3 w-3 text-emerald-200" /> Kenyamanan
+                </p>
+                <p className="mt-1 text-base font-semibold tabular-nums text-emerald-200">
+                  {analysis ? `${analysis.comfortIndex}/100` : '—'}
+                </p>
+              </div>
+            </div>
 
-                <div>
-                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/70">
-                    Sensor Terpasang (ESP32 DevKit V1)
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {activeDevice.sensors.map((s) => (
-                      <span
-                        key={s}
-                        className="rounded-xl border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white/90"
-                      >
-                        {s}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </>
+            {analysis?.recommendations?.[0] && (
+              <div className="rounded-2xl border border-white/20 bg-white/10 p-3 text-xs leading-relaxed text-white/85">
+                {analysis.recommendations[0]}
+              </div>
             )}
           </div>
 
-          <div className="relative z-10 mt-4 grid grid-cols-2 gap-2 border-t border-white/20 pt-3">
-            <Link
-              to="/live"
-              className="liquid-glass-pill inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white"
-            >
-              <Activity className="h-3.5 w-3.5 text-sky-200" />
-              Live
-            </Link>
-            <Link
-              to="/history"
-              className="liquid-glass-pill inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white"
-            >
-              <BarChart3 className="h-3.5 w-3.5 text-sky-200" />
-              Riwayat
-            </Link>
-            <Link
-              to="/analysis"
-              className="liquid-glass-pill inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-sky-200" />
-              Analisis
-            </Link>
-            {activeDevice && (
-              <Link
-                to={`/devices/${activeDevice.id}`}
-                className="liquid-glass-pill inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white"
-              >
-                <MapPin className="h-3.5 w-3.5 text-sky-200" />
-                Detail
-              </Link>
-            )}
-          </div>
+          <p className="relative z-10 mt-3 border-t border-white/20 pt-2.5 text-[11px] leading-relaxed text-white/70">
+            Indikasi lokal berdasarkan sensor DHT11 &amp; LDR, bukan prakiraan cuaca meteorologis resmi.
+          </p>
         </motion.section>
       </div>
     </div>

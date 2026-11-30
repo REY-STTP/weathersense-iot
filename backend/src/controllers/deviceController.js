@@ -2,7 +2,10 @@ import { getRepository } from '../models/repository.js';
 
 export async function listPublicDevices(_req, res, next) {
   try {
-    const devices = await getRepository().listDevices({ includeInactive: false });
+    const devices = await getRepository().listDevices({
+      includeInactive: false,
+      onlyAssignedActive: true,
+    });
     res.json({
       success: true,
       data: { devices },
