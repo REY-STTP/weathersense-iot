@@ -54,20 +54,20 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, x: 24, scale: 0.95 }}
               transition={{ duration: 0.2 }}
-              className="pointer-events-auto glass-card-strong flex items-start gap-3 p-4 rounded-2xl"
+              className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-white/30 bg-slate-950/80 p-4 text-white shadow-2xl backdrop-blur-2xl"
             >
               {iconMap[toast.type]}
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-navy-900 dark:text-white">{toast.title}</p>
+                <p className="text-sm font-semibold text-white">{toast.title}</p>
                 {toast.description && (
-                  <p className="mt-0.5 text-xs text-muted-glass leading-relaxed">{toast.description}</p>
+                  <p className="mt-0.5 text-xs text-white/80 leading-relaxed">{toast.description}</p>
                 )}
               </div>
               <button
                 type="button"
                 onClick={() => dismiss(toast.id)}
                 aria-label="Tutup notifikasi"
-                className="rounded-lg p-1 text-slate-400 hover:bg-white/40 hover:text-navy-900 dark:hover:bg-white/10 dark:hover:text-white"
+                className="rounded-lg p-1 text-white/70 hover:bg-white/15 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>

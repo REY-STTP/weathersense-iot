@@ -1,4 +1,47 @@
+import { env } from '../config/env.js';
 import { getRepository } from '../models/repository.js';
+
+/**
+ * Endpoint Heartbeat ESP32 (Auto-Discovery)
+ * ESP32 yang menyala cukup kirim POST /api/devices/heartbeat { device_id, name?, sensors? }
+ * agar langsung muncul di daftar "ESP32 Terhubung" pada Manajemen Lokasi Admin.
+ */
+export async function deviceHeartbeat(req, res, next) {
+  try {
+    if (env.deviceIngestKey) {
+      const providedKey = req.headers['x-device-key'];
+      if (providedKey !== env.deviceIngestKey) {
+        return res.status(401).json({
+          success: false,
+          message: 'Kunci perangkat (X-Device-Key) tidak valid.',
+        });
+      }
+    }
+
+    const { device_id: deviceCode, name, sensors } = req.body;
+    const { device, isNew } = await getRepository().upsertDiscoveredDevice({
+      deviceCode,
+      name,
+      sensors,
+    });
+
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('device:updated', {
+        action: isNew ? 'discovered' : 'heartbeat',
+        device,
+      });
+    }
+
+    res.json({
+      success: true,
+      message: `Heartbeat dari ${device.deviceCode} diterima.`,
+      data: { device, isNew },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
 
 export async function listPublicDevices(_req, res, next) {
   try {

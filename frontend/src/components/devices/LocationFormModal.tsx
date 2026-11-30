@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CheckCircle2, Cpu, Info, MapPin, X } from 'lucide-react';
+import { CheckCircle2, Cpu, MapPin, Radio, WifiOff, X } from 'lucide-react';
+import { formatRelativeTimeID } from '../../utils/formatters';
 import type { Device, LocationItem } from '../../types';
 import type { SaveLocationPayload } from '../../services/locationService';
 
@@ -8,6 +9,7 @@ interface LocationFormModalProps {
   open: boolean;
   mode: 'create' | 'edit';
   initialLocation?: LocationItem | null;
+  preselectedDeviceId?: string | null;
   devices: Device[];
   submitting: boolean;
   serverError?: string | null;
@@ -15,10 +17,15 @@ interface LocationFormModalProps {
   onSubmit: (payload: SaveLocationPayload, editId?: string) => Promise<void>;
 }
 
+/**
+ * Form Tambah / Edit Lokasi minimalis — hanya Nama Lokasi, Alamat singkat,
+ * dan daftar ESP32 yang benar-benar sedang terhubung (live online).
+ */
 export const LocationFormModal: React.FC<LocationFormModalProps> = ({
   open,
   mode,
   initialLocation,
+  preselectedDeviceId,
   devices,
   submitting,
   serverError,
@@ -27,12 +34,17 @@ export const LocationFormModal: React.FC<LocationFormModalProps> = ({
 }) => {
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
-  const [latitude, setLatitude] = useState('');
-  const [longitude, setLongitude] = useState('');
-  const [description, setDescription] = useState('');
   const [deviceId, setDeviceId] = useState<string>('');
-  const [isActive, setIsActive] = useState<boolean>(true);
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  // Hanya tampilkan ESP32 yang sedang terhubung (isConnected) dan belum terpakai lokasi lain,
+  // atau ESP32 yang saat ini sedang terpasang pada lokasi yang sedang diedit.
+  const selectableDevices = devices.filter((d) => {
+    if (!d.isActive) return false;
+    const isCurrentOfLocation = Boolean(initialLocation?.id && d.locationId === initialLocation.id);
+    if (isCurrentOfLocation) return true;
+    return Boolean(d.isConnected) && !d.locationId;
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -40,22 +52,13 @@ export const LocationFormModal: React.FC<LocationFormModalProps> = ({
     if (mode === 'edit' && initialLocation) {
       setName(initialLocation.name);
       setAddress(initialLocation.address);
-      setLatitude(initialLocation.latitude !== null ? String(initialLocation.latitude) : '');
-      setLongitude(initialLocation.longitude !== null ? String(initialLocation.longitude) : '');
-      setDescription(initialLocation.description || '');
       setDeviceId(initialLocation.deviceId || '');
-      setIsActive(initialLocation.isActive);
     } else {
       setName('');
       setAddress('');
-      setLatitude('');
-      setLongitude('');
-      setDescription('');
-      const firstAvailable = devices.find((d) => d.isActive && !d.locationId);
-      setDeviceId(firstAvailable?.id || '');
-      setIsActive(true);
+      setDeviceId(preselectedDeviceId || '');
     }
-  }, [open, mode, initialLocation, devices]);
+  }, [open, mode, initialLocation, preselectedDeviceId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,37 +68,21 @@ export const LocationFormModal: React.FC<LocationFormModalProps> = ({
       setValidationError('Nama lokasi minimal 2 karakter.');
       return;
     }
-    if (address.trim().length < 4) {
-      setValidationError('Alamat atau area pemasangan wajib diisi.');
-      return;
-    }
 
-    let parsedLat: number | null = null;
-    let parsedLng: number | null = null;
-    if (latitude.trim() !== '') {
-      parsedLat = Number(latitude);
-      if (Number.isNaN(parsedLat) || parsedLat < -90 || parsedLat > 90) {
-        setValidationError('Latitude harus antara -90 sampai 90.');
-        return;
-      }
-    }
-    if (longitude.trim() !== '') {
-      parsedLng = Number(longitude);
-      if (Number.isNaN(parsedLng) || parsedLng < -180 || parsedLng > 180) {
-        setValidationError('Longitude harus antara -180 sampai 180.');
-        return;
-      }
+    if (!deviceId) {
+      setValidationError('Pilih perangkat ESP32 yang sedang terhubung untuk lokasi ini.');
+      return;
     }
 
     await onSubmit(
       {
         name: name.trim(),
-        address: address.trim(),
-        latitude: parsedLat,
-        longitude: parsedLng,
-        description: description.trim(),
-        deviceId: deviceId || null,
-        isActive,
+        address: address.trim() || name.trim(),
+        latitude: initialLocation?.latitude ?? null,
+        longitude: initialLocation?.longitude ?? null,
+        description: initialLocation?.description ?? '',
+        deviceId,
+        isActive: true,
       },
       initialLocation?.id
     );
@@ -106,217 +93,159 @@ export const LocationFormModal: React.FC<LocationFormModalProps> = ({
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-[75] flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+        <div className="fixed inset-0 z-[75] flex items-center justify-center p-4 overflow-y-auto">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-navy-950/50 backdrop-blur-sm"
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-md"
           />
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 16 }}
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 16 }}
-            className="glass-card-strong relative z-10 my-auto max-h-[90vh] w-full max-w-2xl overflow-y-auto p-5 sm:p-7"
+            exit={{ opacity: 0, scale: 0.96, y: 12 }}
+            className="relative z-10 my-auto w-full max-w-md rounded-[28px] border border-white/30 bg-slate-950/80 p-6 text-white shadow-2xl backdrop-blur-2xl"
           >
-            <div className="flex items-start justify-between gap-3 border-b border-white/50 pb-4 dark:border-white/10">
-              <div className="flex items-center gap-3">
-                <div
-                  className="flex h-11 w-11 items-center justify-center rounded-2xl text-white shadow-md"
-                  style={{ background: 'linear-gradient(135deg, #5c6cf6, #3b9ef6)' }}
-                >
-                  <MapPin className="h-5 w-5" />
+            <div className="flex items-center justify-between gap-3 border-b border-white/15 pb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-2xl border border-white/25 bg-white/15 text-sky-200">
+                  <MapPin className="h-4 w-4" />
                 </div>
-                <div>
-                  <h2 className="heading-navy text-lg sm:text-xl">
-                    {mode === 'create' ? 'Tambah Lokasi Pemantauan Baru' : `Edit Lokasi: ${initialLocation?.name}`}
-                  </h2>
-                  <p className="text-xs text-muted-glass">
-                    Tentukan lokasi pemasangan dan pilih perangkat ESP32 yang memantau lokasi ini.
-                  </p>
-                </div>
+                <h2 className="text-base font-semibold sf-display text-white">
+                  {mode === 'create' ? 'Tambah Lokasi' : 'Ubah Lokasi'}
+                </h2>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Tutup form lokasi"
-                className="rounded-xl p-2 text-slate-400 hover:bg-white/50 hover:text-navy-900 dark:hover:bg-white/10 dark:hover:text-white"
+                aria-label="Tutup form"
+                className="rounded-full p-1.5 text-white/70 hover:bg-white/15 hover:text-white"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
             {displayError && (
-              <div className="mt-4 rounded-2xl border border-rose-400/50 bg-rose-500/15 px-4 py-3 text-xs font-medium text-rose-700 dark:text-rose-200">
+              <div className="mt-4 rounded-2xl border border-rose-400/40 bg-rose-500/20 px-3.5 py-2.5 text-xs font-medium text-rose-100">
                 {displayError}
               </div>
             )}
 
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-navy-800 dark:text-slate-300">
-                  Nama Lokasi Pemantauan *
+                <label className="mb-1.5 block text-xs font-semibold text-white/85">
+                  Nama Lokasi
                 </label>
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Contoh: Taman Riset Fakultas Teknik"
-                  className="glass-input"
+                  placeholder="Contoh: Rooftop Gedung A"
+                  className="w-full rounded-2xl border border-white/25 bg-white/15 px-4 py-2.5 text-sm text-white placeholder:text-white/45 focus:border-white/55 focus:bg-white/20 focus:outline-none"
                   required
                 />
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-navy-800 dark:text-slate-300">
-                  Alamat / Area Pemasangan *
-                </label>
-                <textarea
-                  rows={2}
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Jl. Telekomunikasi No. 1, Gedung Lab IoT Lantai Rooftop"
-                  className="glass-input"
-                  required
-                />
-              </div>
-
-              {/* Pemilih Perangkat ESP32 untuk Lokasi Ini */}
-              <div className="glass-panel space-y-3 p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-                    <Cpu className="h-4 w-4" />
-                    Pilih Perangkat ESP32 untuk Lokasi Ini
-                  </div>
-                  <span className="text-[11px] text-muted-glass">
-                    {devices.filter((d) => d.isActive && (!d.locationId || d.locationId === initialLocation?.id)).length}{' '}
-                    unit tersedia
-                  </span>
-                </div>
-
-                <select
-                  aria-label="Pilih perangkat ESP32"
-                  value={deviceId}
-                  onChange={(e) => setDeviceId(e.target.value)}
-                  className="glass-select w-full font-medium"
-                >
-                  <option value="">— Belum memilih ESP32 (Tersimpan sebagai draf lokasi) —</option>
-                  {devices
-                    .filter((d) => d.isActive)
-                    .map((dev) => {
-                      const usedElsewhere = Boolean(
-                        dev.locationId && dev.locationId !== initialLocation?.id
-                      );
-                      return (
-                        <option key={dev.id} value={dev.id} disabled={usedElsewhere}>
-                          {dev.deviceCode} — {dev.name}
-                          {usedElsewhere
-                            ? ` (Terpasang di ${dev.locationName})`
-                            : dev.locationId === initialLocation?.id
-                            ? ' (Terpasang saat ini)'
-                            : ' (Tersedia)'}
-                        </option>
-                      );
-                    })}
-                </select>
-
-                {/* Kartu Ringkas ESP32 Terpilih */}
-                {deviceId && (() => {
-                  const chosen = devices.find((d) => d.id === deviceId);
-                  if (!chosen) return null;
-                  return (
-                    <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-400/35 bg-emerald-500/10 p-3 text-xs">
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
-                      <div className="min-w-0">
-                        <p className="font-bold text-navy-900 dark:text-white">
-                          {chosen.deviceCode} • {chosen.name}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-muted-glass">
-                          Sensor: {chosen.sensors.join(', ')}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                <p className="flex items-start gap-1.5 text-[11px] text-muted-glass">
-                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-500" />
-                  <span>
-                    Lokasi aktif yang sudah dipasangkan dengan ESP32 akan langsung muncul pada halaman pemantauan User. Mengganti ESP32 tidak menghapus riwayat data sensor.
-                  </span>
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-navy-800 dark:text-slate-300">
-                    Latitude (Opsional)
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={latitude}
-                    onChange={(e) => setLatitude(e.target.value)}
-                    placeholder="-6.973316"
-                    className="glass-input font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-navy-800 dark:text-slate-300">
-                    Longitude (Opsional)
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={longitude}
-                    onChange={(e) => setLongitude(e.target.value)}
-                    placeholder="107.630348"
-                    className="glass-input font-mono"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-navy-800 dark:text-slate-300">
-                  Keterangan Lokasi (Opsional)
+                <label className="mb-1.5 block text-xs font-semibold text-white/85">
+                  Alamat / Area <span className="font-normal text-white/50">(opsional)</span>
                 </label>
                 <input
                   type="text"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Area terbuka dengan pelindung radiasi surya"
-                  className="glass-input"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="Contoh: Area Lab IoT Lantai 3"
+                  className="w-full rounded-2xl border border-white/25 bg-white/15 px-4 py-2.5 text-sm text-white placeholder:text-white/45 focus:border-white/55 focus:bg-white/20 focus:outline-none"
                 />
               </div>
 
-              <label className="glass-panel flex cursor-pointer items-center justify-between gap-3 p-3.5">
-                <div>
-                  <p className="text-xs font-bold text-navy-900 dark:text-white">
-                    Aktifkan Lokasi di Halaman User
-                  </p>
-                  <p className="text-[11px] text-muted-glass">
-                    Jika nonaktif, lokasi ini disembunyikan dari pengunjung publik.
-                  </p>
+              {/* Daftar ESP32 yang Sedang Terhubung */}
+              <div>
+                <div className="mb-2 flex items-center justify-between text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-white/85">
+                    <Cpu className="h-3.5 w-3.5 text-sky-200" />
+                    Perangkat ESP32 Terhubung
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300">
+                    <Radio className="h-3 w-3 animate-pulse" />
+                    {selectableDevices.filter((d) => d.isConnected).length} online
+                  </span>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={isActive}
-                  onChange={(e) => setIsActive(e.target.checked)}
-                  className="h-5 w-5 rounded border-indigo-300 text-indigo-600"
-                />
-              </label>
 
-              <div className="flex items-center justify-end gap-3 border-t border-white/50 pt-4 dark:border-white/10">
-                <button type="button" onClick={onClose} disabled={submitting} className="glass-btn-secondary">
+                {selectableDevices.length === 0 ? (
+                  <div className="flex flex-col items-center rounded-2xl border border-dashed border-white/25 bg-white/5 px-4 py-6 text-center">
+                    <WifiOff className="h-6 w-6 text-white/45" />
+                    <p className="mt-2 text-xs font-semibold text-white/85">
+                      Belum ada ESP32 yang terhubung
+                    </p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-white/60">
+                      Nyalakan ESP32 dan hubungkan ke server. Perangkat akan muncul otomatis di sini begitu mengirim sinyal.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="max-h-48 space-y-1.5 overflow-y-auto pr-0.5">
+                    {selectableDevices.map((dev) => {
+                      const selected = deviceId === dev.id;
+                      return (
+                        <button
+                          key={dev.id}
+                          type="button"
+                          onClick={() => setDeviceId(dev.id)}
+                          className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-all ${
+                            selected
+                              ? 'border-sky-300/75 bg-sky-400/20 text-white shadow'
+                              : 'border-white/20 bg-white/10 text-white/90 hover:border-white/40 hover:bg-white/15'
+                          }`}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span
+                              className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                                dev.isConnected
+                                  ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+                                  : 'bg-slate-400'
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate font-mono text-xs font-bold text-white">
+                                {dev.deviceCode}
+                              </p>
+                              <p className="truncate text-[11px] text-white/65">
+                                {dev.isConnected
+                                  ? `Terhubung • ${formatRelativeTimeID(dev.lastSeenAt)}`
+                                  : 'Terpasang (saat ini offline)'}
+                              </p>
+                            </div>
+                          </div>
+                          {selected ? (
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-sky-300" />
+                          ) : (
+                            <span className="shrink-0 rounded-full border border-white/25 px-2.5 py-0.5 text-[10px] font-semibold">
+                              Pilih
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 border-t border-white/15 pt-4">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  disabled={submitting}
+                  className="rounded-full border border-white/25 bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/20"
+                >
                   Batal
                 </button>
-                <button type="submit" disabled={submitting} className="glass-btn-primary">
-                  {submitting
-                    ? 'Menyimpan...'
-                    : mode === 'create'
-                    ? 'Simpan Lokasi'
-                    : 'Simpan Perubahan'}
+                <button
+                  type="submit"
+                  disabled={submitting || selectableDevices.length === 0}
+                  className="rounded-full bg-white px-5 py-2 text-xs font-semibold text-navy-900 shadow-lg hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {submitting ? 'Menyimpan...' : 'Simpan'}
                 </button>
               </div>
             </form>

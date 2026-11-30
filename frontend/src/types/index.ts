@@ -25,6 +25,7 @@ export interface Device {
   description: string;
   sensors: string[];
   status: DeviceStatus;
+  isConnected?: boolean;
   isActive: boolean;
   lastSeenAt: string | null;
   createdAt: string;
@@ -43,6 +44,7 @@ export interface LocationItem {
   deviceCode: string | null;
   deviceName: string | null;
   deviceStatus: DeviceStatus | null;
+  deviceConnected?: boolean;
   deviceSensors: string[];
   deviceLastSeenAt: string | null;
   isActive: boolean;

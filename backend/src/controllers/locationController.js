@@ -1,5 +1,4 @@
 import { getRepository } from '../models/repository.js';
-import { seedInitialSimulationForDevice } from '../services/simulatorService.js';
 
 export async function listPublicLocations(_req, res, next) {
   try {
@@ -34,10 +33,6 @@ export async function createLocation(req, res, next) {
     const created = await repo.createLocation(req.body, req.user.id);
     const io = req.app.get('io');
 
-    if (created.deviceId && created.isActive) {
-      await seedInitialSimulationForDevice(created.deviceId, io);
-    }
-
     if (io) {
       io.emit('device:updated', { action: 'location_created', location: created });
     }
@@ -68,10 +63,6 @@ export async function updateLocation(req, res, next) {
     }
 
     const io = req.app.get('io');
-    if (updated.deviceId && updated.isActive) {
-      await seedInitialSimulationForDevice(updated.deviceId, io);
-    }
-
     if (io) {
       io.emit('device:updated', { action: 'location_updated', location: updated });
     }

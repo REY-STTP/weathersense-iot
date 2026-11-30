@@ -140,29 +140,38 @@ export const ConfirmModal: React.FC<{
           initial={{ opacity: 0, scale: 0.95, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 12 }}
-          className="glass-card-strong relative z-10 w-full max-w-md p-6"
+          className="relative z-10 w-full max-w-md rounded-[28px] border border-white/30 bg-slate-950/80 p-6 text-white shadow-2xl backdrop-blur-2xl"
         >
           <div className="flex items-start justify-between gap-3">
-            <h3 className="text-lg font-bold text-navy-900 dark:text-white">{title}</h3>
+            <h3 className="text-lg font-bold text-white">{title}</h3>
             <button
               type="button"
               onClick={onClose}
               aria-label="Tutup dialog"
-              className="rounded-xl p-1.5 text-slate-400 hover:bg-white/50 hover:text-navy-900 dark:hover:bg-white/10 dark:hover:text-white"
+              className="rounded-xl p-1.5 text-white/70 hover:bg-white/15 hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
-          <p className="mt-2.5 text-sm leading-relaxed text-muted-glass">{description}</p>
+          <p className="mt-2.5 text-sm leading-relaxed text-white/80">{description}</p>
           <div className="mt-6 flex items-center justify-end gap-3">
-            <button type="button" onClick={onClose} disabled={loading} className="glass-btn-secondary">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={loading}
+              className="rounded-full border border-white/25 bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/20"
+            >
               {cancelLabel}
             </button>
             <button
               type="button"
               onClick={onConfirm}
               disabled={loading}
-              className={danger ? 'glass-btn-danger' : 'glass-btn-primary'}
+              className={
+                danger
+                  ? 'rounded-full border border-rose-300/40 bg-rose-500/80 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500'
+                  : 'rounded-full bg-white px-4 py-2 text-xs font-semibold text-navy-900 hover:bg-white/90'
+              }
             >
               {loading ? 'Memproses...' : confirmLabel}
             </button>

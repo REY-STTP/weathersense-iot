@@ -303,14 +303,9 @@ export async function ingestSensorData(req, res, next) {
 
     const { device_id: deviceCode, temperature, humidity, light_raw: lightRaw } = req.body;
     const repo = getRepository();
-    const device = await repo.getDeviceByCode(deviceCode);
 
-    if (!device) {
-      return res.status(404).json({
-        success: false,
-        message: `Perangkat dengan Device ID "${deviceCode}" belum terdaftar. Daftarkan terlebih dahulu di Manajemen Perangkat Admin.`,
-      });
-    }
+    // Auto-discovery: ESP32 yang menyala & mengirim data otomatis terdeteksi & berstatus terhubung
+    const { device, isNew } = await repo.upsertDiscoveredDevice({ deviceCode });
 
     if (!device.isActive) {
       return res.status(403).json({
@@ -375,6 +370,9 @@ export async function ingestSensorData(req, res, next) {
         analysis,
         alerts,
       });
+      if (isNew || !updatedDevice.locationId) {
+        io.emit('device:updated', { action: 'discovered', device: updatedDevice });
+      }
     }
 
     res.status(201).json({

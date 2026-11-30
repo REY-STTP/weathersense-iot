@@ -159,7 +159,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
             initial={{ opacity: 0, scale: 0.96, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 16 }}
-            className="glass-card-strong relative z-10 my-auto max-h-[90vh] w-full max-w-2xl overflow-y-auto p-5 sm:p-7"
+            className="relative z-10 my-auto max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-[28px] border border-white/30 bg-slate-950/80 p-5 sm:p-7 text-white shadow-2xl backdrop-blur-2xl"
           >
             <div className="flex items-start justify-between gap-3 border-b border-white/50 pb-4 dark:border-white/10">
               <div className="flex items-center gap-3">

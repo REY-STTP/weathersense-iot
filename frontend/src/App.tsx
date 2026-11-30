@@ -7,12 +7,7 @@ import { WeatherSceneProvider } from './context/WeatherSceneContext';
 import { PublicLayout, AdminLayout } from './layouts/AppLayout';
 import { AdminRoute } from './components/auth/AdminRoute';
 import { DashboardPage } from './pages/DashboardPage';
-import { LiveMonitoringPage } from './pages/LiveMonitoringPage';
-import { HistoricalDataPage } from './pages/HistoricalDataPage';
-import { WeatherPredictionPage } from './pages/WeatherPredictionPage';
 import { DeviceManagementPage } from './pages/DeviceManagementPage';
-import { DeviceDetailPage } from './pages/DeviceDetailPage';
-import { SettingsPage } from './pages/SettingsPage';
 
 export const App: React.FC = () => {
   return (
@@ -22,12 +17,12 @@ export const App: React.FC = () => {
           <WeatherSceneProvider>
             <BrowserRouter>
               <Routes>
-                {/* Halaman User Publik (1 halaman tunggal, tanpa tombol Admin) */}
+                {/* Halaman User Publik (1 halaman tunggal tanpa tombol Admin) */}
                 <Route element={<PublicLayout />}>
                   <Route path="/" element={<DashboardPage mode="public" />} />
                 </Route>
 
-                {/* Portal Khusus Admin — diakses langsung melalui /admin */}
+                {/* Portal Khusus Admin — Sidebar Liquid Glass (Dashboard & Manajemen Lokasi) */}
                 <Route
                   path="/admin"
                   element={
@@ -37,12 +32,8 @@ export const App: React.FC = () => {
                   }
                 >
                   <Route index element={<DashboardPage mode="admin" />} />
-                  <Route path="live" element={<LiveMonitoringPage />} />
-                  <Route path="history" element={<HistoricalDataPage />} />
-                  <Route path="analysis" element={<WeatherPredictionPage />} />
-                  <Route path="devices" element={<DeviceManagementPage />} />
-                  <Route path="devices/:id" element={<DeviceDetailPage />} />
-                  <Route path="settings" element={<SettingsPage />} />
+                  <Route path="locations" element={<DeviceManagementPage />} />
+                  <Route path="*" element={<Navigate to="/admin" replace />} />
                 </Route>
 
                 {/* Rute lain diarahkan ke halaman User */}

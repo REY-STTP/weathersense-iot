@@ -9,14 +9,21 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const STORE_PATH = path.resolve(__dirname, '../../data/simulation-store.json');
 
+export const DEVICE_ONLINE_TIMEOUT_MS = 45_000;
+
 let state = null;
+
+function computeIsConnected(lastSeenAt, isActive) {
+  if (!isActive || !lastSeenAt) return false;
+  return Date.now() - new Date(lastSeenAt).getTime() <= DEVICE_ONLINE_TIMEOUT_MS;
+}
 
 function persistState() {
   try {
     fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
     fs.writeFileSync(STORE_PATH, JSON.stringify(state, null, 2), 'utf-8');
   } catch (err) {
-    console.warn('[SimulationStore] Gagal menyimpan snapshot lokal:', err.message);
+    console.warn('[LocalStore] Gagal menyimpan snapshot lokal:', err.message);
   }
 }
 
@@ -24,84 +31,28 @@ export async function initSimulationStore() {
   if (fs.existsSync(STORE_PATH)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(STORE_PATH, 'utf-8'));
-      if (Array.isArray(parsed.locations)) {
+      if (parsed.schemaVersion === 2 && Array.isArray(parsed.locations)) {
         state = parsed;
         await ensureAdminInStore();
         return;
       }
-      // Migrasi bersih dari snapshot lama (sebelum tabel locations dipisahkan)
-      console.log('[SimulationStore] Memperbarui struktur store dengan tabel locations awal kosong.');
+      console.log('[LocalStore] Reset store ke skema v2 (kosong sampai ESP32 asli terhubung).');
     } catch {
-      console.warn('[SimulationStore] File snapshot rusak, membangun ulang data awal.');
+      console.warn('[LocalStore] Snapshot rusak, membangun store baru.');
     }
   }
 
   const nowIso = new Date().toISOString();
-  const device1Id = crypto.randomUUID();
-  const device2Id = crypto.randomUUID();
 
-  // Inventaris perangkat ESP32 yang tersedia untuk dipilih Admin saat menambahkan lokasi
-  // Lokasi sengaja KOSONG ([]) sampai Admin menambahkan lokasi & memilih ESP32-nya
-  const devices = [
-    {
-      id: device1Id,
-      deviceCode: 'WEATHER-001',
-      name: 'ESP32 DevKit V1 — Unit 01',
-      locationName: '',
-      address: '',
-      latitude: null,
-      longitude: null,
-      description: 'Unit ESP32 DevKit V1 siap pasang dengan sensor DHT11 dan LDR.',
-      sensors: ['DHT11 (Suhu & Kelembapan Udara)', 'LDR (Intensitas Cahaya ADC)'],
-      status: 'offline',
-      isActive: true,
-      lastSeenAt: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: device2Id,
-      deviceCode: 'WEATHER-002',
-      name: 'ESP32 DevKit V1 — Unit 02',
-      locationName: '',
-      address: '',
-      latitude: null,
-      longitude: null,
-      description: 'Unit ESP32 DevKit V1 cadangan dengan sensor DHT11 dan LDR.',
-      sensors: ['DHT11 (Suhu & Kelembapan Udara)', 'LDR (Intensitas Cahaya ADC)'],
-      status: 'offline',
-      isActive: true,
-      lastSeenAt: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-  ];
-
+  // Mulai 100% bersih: tidak ada perangkat atau lokasi palsu.
+  // ESP32 muncul otomatis saat benar-benar mengirim sinyal ke server.
   state = {
+    schemaVersion: 2,
     users: [],
-    locations: [], // Kosong sampai Admin menambahkan lokasi dan memilih ESP32
-    devices,
-    readings: [], // Kosong sampai lokasi & ESP32 diaktifkan atau mengirim data
-    events: [
-      {
-        id: 1,
-        deviceId: device1Id,
-        eventType: 'CREATED',
-        message: 'Perangkat WEATHER-001 terdaftar di inventaris (belum dipasangkan ke lokasi).',
-        metadata: {},
-        createdBy: null,
-        createdAt: nowIso,
-      },
-      {
-        id: 2,
-        deviceId: device2Id,
-        eventType: 'CREATED',
-        message: 'Perangkat WEATHER-002 terdaftar di inventaris (belum dipasangkan ke lokasi).',
-        metadata: {},
-        createdBy: null,
-        createdAt: nowIso,
-      },
-    ],
+    locations: [],
+    devices: [],
+    readings: [],
+    events: [],
     settings: {
       sendIntervalSeconds: 5,
       tempMinThreshold: 18,
@@ -113,12 +64,12 @@ export async function initSimulationStore() {
       notificationsEnabled: true,
       emailAlertsEnabled: false,
       alertEmail: '',
-      simulationEnabled: env.enableSimulator,
+      simulationEnabled: false,
       defaultTheme: 'light',
       updatedAt: nowIso,
     },
     nextReadingId: 1,
-    nextEventId: 3,
+    nextEventId: 1,
   };
 
   await ensureAdminInStore();
@@ -158,29 +109,42 @@ async function ensureAdminInStore() {
   }
 }
 
-function enrichLocation(loc) {
-  const dev = loc.deviceId ? state.devices.find((d) => d.id === loc.deviceId) : null;
-  return {
-    ...loc,
-    deviceCode: dev?.deviceCode || null,
-    deviceName: dev?.name || null,
-    deviceStatus: dev?.status || null,
-    deviceSensors: dev?.sensors || [],
-    deviceLastSeenAt: dev?.lastSeenAt || null,
-  };
-}
-
 function enrichDevice(d) {
   const loc = state.locations.find((l) => l.deviceId === d.id) || null;
   const readingCount = state.readings.filter((r) => r.deviceId === d.id).length;
+  const isConnected = computeIsConnected(d.lastSeenAt, d.isActive);
+  const status = !d.isActive
+    ? 'inactive'
+    : d.status === 'maintenance'
+    ? 'maintenance'
+    : isConnected
+    ? 'online'
+    : 'offline';
+
   return {
     ...d,
+    status,
+    isConnected,
     locationId: loc?.id || null,
     locationName: loc?.name || d.locationName || '',
     address: loc?.address || d.address || '',
     latitude: loc ? loc.latitude : d.latitude,
     longitude: loc ? loc.longitude : d.longitude,
     readingCount,
+  };
+}
+
+function enrichLocation(loc) {
+  const rawDev = loc.deviceId ? state.devices.find((d) => d.id === loc.deviceId) : null;
+  const dev = rawDev ? enrichDevice(rawDev) : null;
+  return {
+    ...loc,
+    deviceCode: dev?.deviceCode || null,
+    deviceName: dev?.name || null,
+    deviceStatus: dev?.status || null,
+    deviceConnected: Boolean(dev?.isConnected),
+    deviceSensors: dev?.sensors || [],
+    deviceLastSeenAt: dev?.lastSeenAt || null,
   };
 }
 
@@ -320,7 +284,7 @@ export const simulationRepository = {
       const assignedElsewhere = state.locations.find((l) => l.deviceId === deviceId);
       if (assignedElsewhere) {
         const err = new Error(
-          `Perangkat ${dev.deviceCode} sudah terpasang di lokasi "${assignedElsewhere.name}". Pilih ESP32 lain atau lepas terlebih dahulu.`
+          `Perangkat ${dev.deviceCode} sudah terpasang di lokasi "${assignedElsewhere.name}".`
         );
         err.status = 409;
         throw err;
@@ -349,13 +313,12 @@ export const simulationRepository = {
         dev.address = loc.address;
         dev.latitude = loc.latitude;
         dev.longitude = loc.longitude;
-        if (dev.isActive) dev.status = 'online';
         dev.updatedAt = nowIso;
       }
       await this.insertEvent(
         deviceId,
         'LOCATION_ASSIGNED',
-        `Perangkat dipasang ke lokasi baru "${loc.name}".`,
+        `Perangkat dipasang ke lokasi "${loc.name}".`,
         { locationName: loc.name, address: loc.address },
         adminUserId
       );
@@ -425,13 +388,12 @@ export const simulationRepository = {
         newDev.address = updated.address;
         newDev.latitude = updated.latitude;
         newDev.longitude = updated.longitude;
-        if (newDev.isActive && newDev.status === 'offline') newDev.status = 'online';
         newDev.updatedAt = nowIso;
       }
       await this.insertEvent(
         nextDeviceId,
         'LOCATION_UPDATED',
-        `Lokasi pemasangan diperbarui menjadi "${updated.name}". Riwayat data sensor tetap dipertahankan.`,
+        `Lokasi pemasangan diperbarui menjadi "${updated.name}". Riwayat data sensor tetap aman.`,
         { locationName: updated.name, address: updated.address },
         adminUserId
       );
@@ -451,13 +413,12 @@ export const simulationRepository = {
       if (dev) {
         dev.locationName = '';
         dev.address = '';
-        dev.status = 'offline';
         dev.updatedAt = new Date().toISOString();
       }
       await this.insertEvent(
         existing.deviceId,
         'LOCATION_REMOVED',
-        `Lokasi "${existing.name}" dihapus oleh Admin. Perangkat kembali tersedia dan riwayat pengukuran tetap tersimpan.`,
+        `Lokasi "${existing.name}" dihapus oleh Admin. Riwayat pengukuran tetap tersimpan.`,
         { previousLocation: existing.name },
         adminUserId
       );
@@ -468,7 +429,7 @@ export const simulationRepository = {
     return { deleted: true };
   },
 
-  // ===================== DEVICES =====================
+  // ===================== DEVICES (AUTO-DISCOVERY) =====================
   async listDevices({ includeInactive = true, onlyAssignedActive = false } = {}) {
     let list = [...state.devices];
     if (!includeInactive) list = list.filter((d) => d.isActive);
@@ -480,8 +441,8 @@ export const simulationRepository = {
       });
     }
     return list
-      .sort((a, b) => Number(b.isActive) - Number(a.isActive))
-      .map(enrichDevice);
+      .map(enrichDevice)
+      .sort((a, b) => Number(b.isConnected) - Number(a.isConnected));
   },
 
   async getDeviceById(id) {
@@ -494,6 +455,49 @@ export const simulationRepository = {
       (d) => d.deviceCode.toUpperCase() === deviceCode.toUpperCase()
     );
     return dev ? enrichDevice(dev) : null;
+  },
+
+  async upsertDiscoveredDevice({ deviceCode, name = null, sensors = null }) {
+    const codeUpper = String(deviceCode).trim().toUpperCase();
+    const existing = state.devices.find((d) => d.deviceCode.toUpperCase() === codeUpper);
+    const nowIso = new Date().toISOString();
+
+    if (existing) {
+      existing.lastSeenAt = nowIso;
+      if (existing.isActive) existing.status = 'online';
+      if (name && !existing.name) existing.name = name;
+      existing.updatedAt = nowIso;
+      persistState();
+      return { device: enrichDevice(existing), isNew: false };
+    }
+
+    const device = {
+      id: crypto.randomUUID(),
+      deviceCode: codeUpper,
+      name: name || `ESP32 (${codeUpper})`,
+      locationName: '',
+      address: '',
+      latitude: null,
+      longitude: null,
+      description: 'Terdeteksi otomatis dari koneksi perangkat ESP32.',
+      sensors:
+        Array.isArray(sensors) && sensors.length > 0
+          ? sensors
+          : ['DHT11 (Suhu & Kelembapan Udara)', 'LDR (Intensitas Cahaya ADC)'],
+      status: 'online',
+      isActive: true,
+      lastSeenAt: nowIso,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    state.devices.push(device);
+    await this.insertEvent(
+      device.id,
+      'CONNECTED',
+      `Perangkat ${device.deviceCode} terhubung otomatis dan siap dipilih untuk lokasi.`
+    );
+    persistState();
+    return { device: enrichDevice(device), isNew: true };
   },
 
   async createDevice(data, adminUserId) {
@@ -526,7 +530,7 @@ export const simulationRepository = {
     await this.insertEvent(
       device.id,
       'CREATED',
-      `Perangkat ESP32 ${device.deviceCode} (${device.name}) ditambahkan ke inventaris.`,
+      `Perangkat ESP32 ${device.deviceCode} ditambahkan.`,
       {},
       adminUserId
     );
@@ -556,7 +560,6 @@ export const simulationRepository = {
     };
     state.devices[idx] = updated;
 
-    // Sinkronkan bila perangkat terhubung ke sebuah lokasi
     const loc = state.locations.find((l) => l.deviceId === id);
     if (loc && data.locationName) {
       loc.name = data.locationName;
@@ -566,14 +569,7 @@ export const simulationRepository = {
       loc.updatedAt = updated.updatedAt;
     }
 
-    await this.insertEvent(
-      id,
-      'CONFIG_UPDATED',
-      `Konfigurasi perangkat ${updated.deviceCode} diperbarui.`,
-      { status: updated.status },
-      adminUserId
-    );
-
+    await this.insertEvent(id, 'CONFIG_UPDATED', `Konfigurasi perangkat ${updated.deviceCode} diperbarui.`, {}, adminUserId);
     persistState();
     return enrichDevice(updated);
   },
@@ -584,15 +580,11 @@ export const simulationRepository = {
     dev.isActive = isActive;
     dev.status = isActive ? 'online' : 'inactive';
     dev.updatedAt = new Date().toISOString();
-    const preservedReadings = state.readings.filter((r) => r.deviceId === id).length;
-
     await this.insertEvent(
       id,
       isActive ? 'REACTIVATED' : 'DEACTIVATED',
-      isActive
-        ? `Perangkat ${dev.deviceCode} diaktifkan kembali.`
-        : `Perangkat ${dev.deviceCode} dinonaktifkan. ${preservedReadings} riwayat pembacaan tetap dipertahankan.`,
-      { preservedReadings },
+      isActive ? `Perangkat ${dev.deviceCode} diaktifkan.` : `Perangkat ${dev.deviceCode} dinonaktifkan.`,
+      {},
       adminUserId
     );
     persistState();
@@ -603,10 +595,7 @@ export const simulationRepository = {
     const idx = state.devices.findIndex((d) => d.id === id);
     if (idx === -1) return { deleted: false, reason: 'NOT_FOUND' };
     const count = state.readings.filter((r) => r.deviceId === id).length;
-    if (count > 0) {
-      return { deleted: false, reason: 'HAS_HISTORY', readingCount: count };
-    }
-    // Lepas dari lokasi jika masih terkait
+    if (count > 0) return { deleted: false, reason: 'HAS_HISTORY', readingCount: count };
     state.locations.forEach((l) => {
       if (l.deviceId === id) l.deviceId = null;
     });
@@ -622,6 +611,7 @@ export const simulationRepository = {
       dev.lastSeenAt = new Date().toISOString();
       if (dev.isActive) dev.status = status;
       dev.updatedAt = dev.lastSeenAt;
+      persistState();
     }
   },
 
@@ -729,9 +719,10 @@ export const simulationRepository = {
   },
 
   async getSystemMetrics() {
+    const enriched = state.devices.map(enrichDevice);
     return {
-      totalDevices: state.devices.length,
-      activeDevices: state.devices.filter((d) => d.isActive).length,
+      totalDevices: enriched.length,
+      activeDevices: enriched.filter((d) => d.isConnected).length,
       activeLocations: state.locations.filter((l) => l.isActive).length,
       totalReadings: state.readings.length,
     };

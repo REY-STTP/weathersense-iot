@@ -16,8 +16,25 @@ function mapUser(row) {
   };
 }
 
+export const DEVICE_ONLINE_TIMEOUT_MS = 45_000;
+
+function computeIsConnected(lastSeenAt, isActive) {
+  if (!isActive || !lastSeenAt) return false;
+  return Date.now() - new Date(lastSeenAt).getTime() <= DEVICE_ONLINE_TIMEOUT_MS;
+}
+
 function mapDevice(row) {
   if (!row) return null;
+  const isActive = Boolean(row.is_active);
+  const isConnected = computeIsConnected(row.last_seen_at, isActive);
+  const computedStatus = !isActive
+    ? 'inactive'
+    : row.status === 'maintenance'
+    ? 'maintenance'
+    : isConnected
+    ? 'online'
+    : 'offline';
+
   return {
     id: row.id,
     deviceCode: row.device_code,
@@ -39,8 +56,9 @@ function mapDevice(row) {
         : null,
     description: row.description || '',
     sensors: Array.isArray(row.sensors) ? row.sensors : [],
-    status: row.status,
-    isActive: Boolean(row.is_active),
+    status: computedStatus,
+    isConnected,
+    isActive,
     lastSeenAt: row.last_seen_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -505,6 +523,37 @@ export const pgRepository = {
        WHERE id = $1`,
       [deviceId, status]
     );
+  },
+
+  async upsertDiscoveredDevice({ deviceCode, name = null, sensors = null }) {
+    const existing = await this.getDeviceByCode(deviceCode);
+    if (existing) {
+      await this.touchDeviceSeen(existing.id, 'online');
+      return { device: await this.getDeviceById(existing.id), isNew: false };
+    }
+
+    const codeUpper = String(deviceCode).trim().toUpperCase();
+    const defaultSensors =
+      Array.isArray(sensors) && sensors.length > 0
+        ? sensors
+        : ['DHT11 (Suhu & Kelembapan Udara)', 'LDR (Intensitas Cahaya ADC)'];
+
+    const { rows } = await getPool().query(
+      `INSERT INTO devices (
+        device_code, name, location_name, address, description, sensors, status, is_active, last_seen_at
+      )
+      VALUES ($1, $2, '', '', 'Terdeteksi otomatis dari koneksi ESP32', $3::jsonb, 'online', TRUE, NOW())
+      RETURNING id`,
+      [codeUpper, name || `ESP32 (${codeUpper})`, JSON.stringify(defaultSensors)]
+    );
+
+    const created = await this.getDeviceById(rows[0].id);
+    await this.insertEvent(
+      created.id,
+      'CONNECTED',
+      `Perangkat ${created.deviceCode} terhubung otomatis dan siap dipilih untuk lokasi pemantauan.`
+    );
+    return { device: created, isNew: true };
   },
 
   async insertReading(reading) {

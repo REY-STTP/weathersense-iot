@@ -11,7 +11,6 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { useLocation } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import type { SensorReading } from '../../types';
 import { formatDateTimeID, formatTimeShort } from '../../utils/formatters';
@@ -54,8 +53,7 @@ export const SingleSensorChart: React.FC<SingleMetricChartProps> = ({
   scenic,
 }) => {
   const { theme } = useTheme();
-  const location = useLocation();
-  const isScenic = scenic ?? !location.pathname.startsWith('/admin');
+  const isScenic = scenic ?? true;
   const cfg = METRIC_CONFIG[metric];
   const strokeColor = isScenic ? cfg.scenicColor : cfg.color;
   const axisColor = isScenic ? 'rgba(255,255,255,0.76)' : theme === 'dark' ? '#94a3b8' : '#475569';
@@ -164,8 +162,7 @@ export const CombinedSensorChart: React.FC<{
   scenic?: boolean;
 }> = ({ readings, height = 270, scenic }) => {
   const { theme } = useTheme();
-  const location = useLocation();
-  const isScenic = scenic ?? !location.pathname.startsWith('/admin');
+  const isScenic = scenic ?? true;
   const axisColor = isScenic ? 'rgba(255,255,255,0.76)' : theme === 'dark' ? '#94a3b8' : '#475569';
   const gridColor = isScenic
     ? 'rgba(255, 255, 255, 0.14)'

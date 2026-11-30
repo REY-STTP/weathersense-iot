@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
+  deviceHeartbeat,
   listPublicDevices,
   listAllDevices,
   getDeviceDetail,
@@ -46,6 +47,15 @@ const updateDeviceSchema = createDeviceSchema.omit({ deviceCode: true }).extend(
 const statusToggleSchema = z.object({
   isActive: z.boolean(),
 });
+
+const heartbeatSchema = z.object({
+  device_id: z.string().trim().min(2, 'device_id wajib diisi.').max(64),
+  name: z.string().trim().max(140).optional(),
+  sensors: z.array(z.string().trim().min(2)).optional(),
+});
+
+// Auto-discovery heartbeat dari ESP32
+router.post('/heartbeat', validateBody(heartbeatSchema), deviceHeartbeat);
 
 // Read-only publik
 router.get('/public', listPublicDevices);

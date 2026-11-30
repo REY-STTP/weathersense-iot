@@ -29,9 +29,11 @@ const char* WIFI_SSID     = "NAMA_WIFI_ANDA";
 const char* WIFI_PASSWORD = "PASSWORD_WIFI_ANDA";
 
 // Ganti dengan alamat IP lokal PC/Server yang menjalankan backend WeatherSense
-const char* SERVER_ENDPOINT = "http://192.168.1.100:5000/api/sensors/ingest";
+const char* SERVER_BASE_URL  = "http://192.168.1.100:5000/api";
+const char* SERVER_ENDPOINT  = "http://192.168.1.100:5000/api/sensors/ingest";
+const char* HEARTBEAT_URL    = "http://192.168.1.100:5000/api/devices/heartbeat";
 
-// Harus cocok dengan Device ID yang terdaftar di Manajemen Perangkat WeatherSense
+// Identitas unik ESP32 ini (otomatis terdeteksi di Manajemen Lokasi Admin saat terhubung)
 const char* DEVICE_ID = "WEATHER-001";
 
 // Opsional: isi jika DEVICE_INGEST_KEY diaktifkan pada backend/.env
@@ -133,6 +135,26 @@ void sendSensorReading() {
   http.end();
 }
 
+void sendHeartbeat() {
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  JsonDocument doc;
+  doc["device_id"] = DEVICE_ID;
+  String payload;
+  serializeJson(doc, payload);
+
+  HTTPClient http;
+  http.begin(HEARTBEAT_URL);
+  http.setTimeout(4000);
+  http.addHeader("Content-Type", "application/json");
+  if (strlen(DEVICE_INGEST_KEY) > 0) {
+    http.addHeader("X-Device-Key", DEVICE_INGEST_KEY);
+  }
+  int code = http.POST(payload);
+  Serial.printf("[Heartbeat] Kode %d (%s)\n", code, DEVICE_ID);
+  http.end();
+}
+
 void setup() {
   Serial.begin(115200);
   delay(500);
@@ -141,6 +163,7 @@ void setup() {
   analogReadResolution(12); // Rentang 0 - 4095
   dht.begin();
   connectWiFi();
+  sendHeartbeat();
 }
 
 void loop() {
