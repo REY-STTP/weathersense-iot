@@ -12,25 +12,79 @@ const STORE_PATH = path.resolve(__dirname, '../../data/simulation-store.json');
 export const DEVICE_ONLINE_TIMEOUT_MS = 45_000;
 
 let state = null;
+let persistTimer = null;
+let persistInFlight = false;
+let persistPending = false;
 
 function computeIsConnected(lastSeenAt, isActive) {
   if (!isActive || !lastSeenAt) return false;
   return Date.now() - new Date(lastSeenAt).getTime() <= DEVICE_ONLINE_TIMEOUT_MS;
 }
 
-function persistState() {
+async function writeSnapshotAsync() {
+  if (!state) return;
+  if (persistInFlight) {
+    persistPending = true;
+    return;
+  }
+  persistInFlight = true;
   try {
-    fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
-    fs.writeFileSync(STORE_PATH, JSON.stringify(state, null, 2), 'utf-8');
+    await fs.promises.mkdir(path.dirname(STORE_PATH), { recursive: true });
+    // Compact JSON + atomic temp-file rename: tidak memblokir event loop dan tahan corrupt
+    const tmpPath = `${STORE_PATH}.tmp`;
+    await fs.promises.writeFile(tmpPath, JSON.stringify(state), 'utf-8');
+    await fs.promises.rename(tmpPath, STORE_PATH);
   } catch (err) {
     console.warn('[LocalStore] Gagal menyimpan snapshot lokal:', err.message);
+  } finally {
+    persistInFlight = false;
+    if (persistPending) {
+      persistPending = false;
+      schedulePersist();
+    }
+  }
+}
+
+function schedulePersist(delayMs = 1500) {
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    writeSnapshotAsync();
+  }, delayMs);
+}
+
+// Non-blocking debounced persistence untuk jalur sensor high-frequency
+function persistState(immediate = false) {
+  if (immediate) {
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+    writeSnapshotAsync();
+    return;
+  }
+  schedulePersist(1500);
+}
+
+export function flushSimulationStoreSync() {
+  if (!state) return;
+  try {
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+    fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
+    fs.writeFileSync(STORE_PATH, JSON.stringify(state), 'utf-8');
+  } catch (err) {
+    console.warn('[LocalStore] Gagal flush snapshot saat shutdown:', err.message);
   }
 }
 
 export async function initSimulationStore() {
   if (fs.existsSync(STORE_PATH)) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(STORE_PATH, 'utf-8'));
+      const rawJson = fs.readFileSync(STORE_PATH, 'utf-8').replace(/^\uFEFF/, '');
+      const parsed = JSON.parse(rawJson);
       if (parsed.schemaVersion === 2 && Array.isArray(parsed.locations)) {
         state = parsed;
         await ensureAdminInStore();
@@ -54,13 +108,16 @@ export async function initSimulationStore() {
     readings: [],
     events: [],
     settings: {
-      sendIntervalSeconds: 5,
+      sendIntervalSeconds: 2,
       tempMinThreshold: 18,
       tempMaxThreshold: 34,
       humidityMinThreshold: 40,
       humidityMaxThreshold: 85,
       lightDarkThreshold: 900,
       lightBrightThreshold: 2800,
+      rainDrizzleThreshold: 900,
+      rainHeavyThreshold: 2600,
+      rainAlertEnabled: true,
       notificationsEnabled: true,
       emailAlertsEnabled: false,
       alertEmail: '',
@@ -153,6 +210,9 @@ function enrichReading(r) {
   const loc = dev ? state.locations.find((l) => l.deviceId === dev.id) : null;
   return {
     ...r,
+    rainRaw: Number(r.rainRaw ?? 0),
+    rainPercent: Number(r.rainPercent ?? 0),
+    rainStatus: r.rainStatus || 'Kering',
     deviceCode: dev?.deviceCode || 'UNKNOWN',
     deviceName: dev?.name || 'Perangkat Tidak Dikenal',
     locationName: loc?.name || dev?.locationName || '-',
@@ -166,11 +226,13 @@ function computeStats(rows) {
       temperature: { avg: 0, min: 0, max: 0 },
       humidity: { avg: 0, min: 0, max: 0 },
       lightRaw: { avg: 0, min: 0, max: 0 },
+      rainRaw: { avg: 0, min: 0, max: 0 },
     };
   }
   const temps = rows.map((r) => r.temperature);
   const hums = rows.map((r) => r.humidity);
   const lights = rows.map((r) => r.lightRaw);
+  const rains = rows.map((r) => Number(r.rainRaw ?? 0));
   const avg = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
 
   return {
@@ -189,6 +251,11 @@ function computeStats(rows) {
       avg: Math.round(avg(lights)),
       min: Math.round(Math.min(...lights)),
       max: Math.round(Math.max(...lights)),
+    },
+    rainRaw: {
+      avg: Math.round(avg(rains)),
+      min: Math.round(Math.min(...rains)),
+      max: Math.round(Math.max(...rains)),
     },
   };
 }
@@ -463,12 +530,14 @@ export const simulationRepository = {
     const nowIso = new Date().toISOString();
 
     if (existing) {
+      const wasConnected = computeIsConnected(existing.lastSeenAt, existing.isActive);
       existing.lastSeenAt = nowIso;
       if (existing.isActive) existing.status = 'online';
       if (name && !existing.name) existing.name = name;
+      if (Array.isArray(sensors) && sensors.length > 0) existing.sensors = sensors;
       existing.updatedAt = nowIso;
       persistState();
-      return { device: enrichDevice(existing), isNew: false };
+      return { device: enrichDevice(existing), isNew: false, reconnected: !wasConnected };
     }
 
     const device = {
@@ -483,7 +552,11 @@ export const simulationRepository = {
       sensors:
         Array.isArray(sensors) && sensors.length > 0
           ? sensors
-          : ['DHT11 (Suhu & Kelembapan Udara)', 'LDR (Intensitas Cahaya ADC)'],
+          : [
+              'DHT11 (Suhu & Kelembapan Udara)',
+              'LDR (Intensitas Cahaya ADC)',
+              'Raindrop MH-RD (Deteksi Hujan ADC)',
+            ],
       status: 'online',
       isActive: true,
       lastSeenAt: nowIso,
@@ -624,6 +697,9 @@ export const simulationRepository = {
       lightRaw: Math.round(Number(reading.lightRaw)),
       lightPercent: Number(reading.lightPercent),
       lightCategory: reading.lightCategory,
+      rainRaw: Math.round(Number(reading.rainRaw ?? 0)),
+      rainPercent: Number(reading.rainPercent ?? 0),
+      rainStatus: reading.rainStatus || 'Kering',
       environmentCondition: reading.environmentCondition,
       isSimulated: Boolean(reading.isSimulated),
       recordedAt: reading.recordedAt || new Date().toISOString(),
@@ -637,17 +713,25 @@ export const simulationRepository = {
   },
 
   async getLatestReading(deviceId = null) {
-    const filtered = deviceId
-      ? state.readings.filter((r) => r.deviceId === deviceId)
-      : state.readings;
-    if (!filtered.length) return null;
-    const latest = filtered.reduce((acc, cur) =>
-      new Date(cur.recordedAt) > new Date(acc.recordedAt) ? cur : acc
-    );
-    return enrichReading(latest);
+    // Cari dari belakang (data terbaru selalu di-push ke akhir array) -> O(1) umumnya
+    for (let i = state.readings.length - 1; i >= 0; i--) {
+      const r = state.readings[i];
+      if (!deviceId || r.deviceId === deviceId) {
+        return enrichReading(r);
+      }
+    }
+    return null;
   },
 
-  async getReadings({ deviceId = null, startDate = null, endDate = null, rangeHours = null, limit = 200, order = 'DESC' } = {}) {
+  async getReadings({
+    deviceId = null,
+    startDate = null,
+    endDate = null,
+    rangeHours = null,
+    limit = 200,
+    order = 'DESC',
+    skipStats = false,
+  } = {}) {
     let list = state.readings;
     if (deviceId) list = list.filter((r) => r.deviceId === deviceId);
     if (rangeHours) {
@@ -663,16 +747,20 @@ export const simulationRepository = {
       list = list.filter((r) => new Date(r.recordedAt).getTime() <= endTs);
     }
 
-    const stats = computeStats(list);
     const totalAvailable = list.length;
+    const stats = skipStats ? null : computeStats(list);
+    const maxLimit = Number(limit);
 
-    const sorted = [...list].sort((a, b) => {
-      const diff = new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime();
-      return order === 'ASC' ? diff : -diff;
-    });
+    // Jalur cepat: data in-memory berurutan kronologis (oldest -> newest)
+    let sliced;
+    if (order === 'ASC') {
+      sliced = list.length > maxLimit ? list.slice(-maxLimit) : list;
+    } else {
+      sliced = list.length > maxLimit ? list.slice(-maxLimit).reverse() : [...list].reverse();
+    }
 
     return {
-      readings: sorted.slice(0, Number(limit)).map(enrichReading),
+      readings: sliced.map(enrichReading),
       totalAvailable,
       stats,
     };
@@ -705,7 +793,12 @@ export const simulationRepository = {
   },
 
   async getSettings() {
-    return { ...state.settings };
+    return {
+      rainDrizzleThreshold: 900,
+      rainHeavyThreshold: 2600,
+      rainAlertEnabled: true,
+      ...state.settings,
+    };
   },
 
   async updateSettings(payload) {

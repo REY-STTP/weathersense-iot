@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS devices (
   latitude DOUBLE PRECISION CHECK (latitude IS NULL OR (latitude >= -90 AND latitude <= 90)),
   longitude DOUBLE PRECISION CHECK (longitude IS NULL OR (longitude >= -180 AND longitude <= 180)),
   description TEXT DEFAULT '',
-  sensors JSONB NOT NULL DEFAULT '["DHT11 (Suhu & Kelembapan)", "LDR (Intensitas Cahaya ADC)"]'::jsonb,
+  sensors JSONB NOT NULL DEFAULT '["DHT11 (Suhu & Kelembapan Udara)", "LDR (Intensitas Cahaya ADC)", "Raindrop MH-RD (Deteksi Hujan ADC)"]'::jsonb,
   status VARCHAR(24) NOT NULL DEFAULT 'offline' CHECK (status IN ('online', 'offline', 'maintenance', 'inactive')),
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   last_seen_at TIMESTAMPTZ,
@@ -61,10 +61,18 @@ CREATE TABLE IF NOT EXISTS sensor_readings (
   light_raw INTEGER NOT NULL CHECK (light_raw >= 0 AND light_raw <= 4095),
   light_percent NUMERIC(5, 2) NOT NULL CHECK (light_percent >= 0 AND light_percent <= 100),
   light_category VARCHAR(60) NOT NULL,
+  rain_raw INTEGER NOT NULL DEFAULT 0 CHECK (rain_raw >= 0 AND rain_raw <= 4095),
+  rain_percent NUMERIC(5, 2) NOT NULL DEFAULT 0 CHECK (rain_percent >= 0 AND rain_percent <= 100),
+  rain_status VARCHAR(60) NOT NULL DEFAULT 'Kering',
   environment_condition VARCHAR(120) NOT NULL,
   is_simulated BOOLEAN NOT NULL DEFAULT FALSE,
   recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Migrasi aman untuk database lama agar kolom sensor hujan otomatis ditambahkan
+ALTER TABLE sensor_readings ADD COLUMN IF NOT EXISTS rain_raw INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sensor_readings ADD COLUMN IF NOT EXISTS rain_percent NUMERIC(5, 2) NOT NULL DEFAULT 0;
+ALTER TABLE sensor_readings ADD COLUMN IF NOT EXISTS rain_status VARCHAR(60) NOT NULL DEFAULT 'Kering';
 
 CREATE INDEX IF NOT EXISTS idx_sensor_readings_device_time
   ON sensor_readings (device_id, recorded_at DESC);
@@ -89,13 +97,16 @@ CREATE INDEX IF NOT EXISTS idx_device_events_device_time
 -- 6. Tabel system_settings: Menyimpan konfigurasi sistem global (singleton row)
 CREATE TABLE IF NOT EXISTS system_settings (
   id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  send_interval_seconds INTEGER NOT NULL DEFAULT 5 CHECK (send_interval_seconds >= 2 AND send_interval_seconds <= 3600),
+  send_interval_seconds INTEGER NOT NULL DEFAULT 2 CHECK (send_interval_seconds >= 1 AND send_interval_seconds <= 3600),
   temp_min_threshold NUMERIC(5, 2) NOT NULL DEFAULT 18.00,
   temp_max_threshold NUMERIC(5, 2) NOT NULL DEFAULT 34.00,
   humidity_min_threshold NUMERIC(5, 2) NOT NULL DEFAULT 40.00,
   humidity_max_threshold NUMERIC(5, 2) NOT NULL DEFAULT 85.00,
   light_dark_threshold INTEGER NOT NULL DEFAULT 900 CHECK (light_dark_threshold >= 0 AND light_dark_threshold <= 4095),
   light_bright_threshold INTEGER NOT NULL DEFAULT 2800 CHECK (light_bright_threshold >= 0 AND light_bright_threshold <= 4095),
+  rain_drizzle_threshold INTEGER NOT NULL DEFAULT 900 CHECK (rain_drizzle_threshold >= 0 AND rain_drizzle_threshold <= 4095),
+  rain_heavy_threshold INTEGER NOT NULL DEFAULT 2600 CHECK (rain_heavy_threshold >= 0 AND rain_heavy_threshold <= 4095),
+  rain_alert_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   email_alerts_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   alert_email VARCHAR(180) DEFAULT '',
@@ -103,5 +114,9 @@ CREATE TABLE IF NOT EXISTS system_settings (
   default_theme VARCHAR(16) NOT NULL DEFAULT 'light' CHECK (default_theme IN ('light', 'dark')),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS rain_drizzle_threshold INTEGER NOT NULL DEFAULT 900;
+ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS rain_heavy_threshold INTEGER NOT NULL DEFAULT 2600;
+ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS rain_alert_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 
 INSERT INTO system_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;

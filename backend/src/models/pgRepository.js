@@ -100,6 +100,9 @@ function mapReading(row) {
     lightRaw: Number(row.light_raw),
     lightPercent: Number(row.light_percent),
     lightCategory: row.light_category,
+    rainRaw: Number(row.rain_raw ?? 0),
+    rainPercent: Number(row.rain_percent ?? 0),
+    rainStatus: row.rain_status || 'Kering',
     environmentCondition: row.environment_condition,
     isSimulated: Boolean(row.is_simulated),
     recordedAt: row.recorded_at,
@@ -128,6 +131,9 @@ function mapSettings(row) {
     humidityMaxThreshold: Number(row.humidity_max_threshold),
     lightDarkThreshold: Number(row.light_dark_threshold),
     lightBrightThreshold: Number(row.light_bright_threshold),
+    rainDrizzleThreshold: Number(row.rain_drizzle_threshold ?? 900),
+    rainHeavyThreshold: Number(row.rain_heavy_threshold ?? 2600),
+    rainAlertEnabled: row.rain_alert_enabled !== undefined ? Boolean(row.rain_alert_enabled) : true,
     notificationsEnabled: Boolean(row.notifications_enabled),
     emailAlertsEnabled: Boolean(row.email_alerts_enabled),
     alertEmail: row.alert_email || '',
@@ -528,15 +534,20 @@ export const pgRepository = {
   async upsertDiscoveredDevice({ deviceCode, name = null, sensors = null }) {
     const existing = await this.getDeviceByCode(deviceCode);
     if (existing) {
+      const wasConnected = existing.isConnected;
       await this.touchDeviceSeen(existing.id, 'online');
-      return { device: await this.getDeviceById(existing.id), isNew: false };
+      return { device: await this.getDeviceById(existing.id), isNew: false, reconnected: !wasConnected };
     }
 
     const codeUpper = String(deviceCode).trim().toUpperCase();
     const defaultSensors =
       Array.isArray(sensors) && sensors.length > 0
         ? sensors
-        : ['DHT11 (Suhu & Kelembapan Udara)', 'LDR (Intensitas Cahaya ADC)'];
+        : [
+            'DHT11 (Suhu & Kelembapan Udara)',
+            'LDR (Intensitas Cahaya ADC)',
+            'Raindrop MH-RD (Deteksi Hujan ADC)',
+          ];
 
     const { rows } = await getPool().query(
       `INSERT INTO devices (
@@ -560,9 +571,10 @@ export const pgRepository = {
     const { rows } = await getPool().query(
       `INSERT INTO sensor_readings (
         device_id, temperature, humidity, light_raw, light_percent,
-        light_category, environment_condition, is_simulated, recorded_at
+        light_category, rain_raw, rain_percent, rain_status,
+        environment_condition, is_simulated, recorded_at
       )
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8, COALESCE($9, NOW()))
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, COALESCE($12, NOW()))
       RETURNING *`,
       [
         reading.deviceId,
@@ -571,6 +583,9 @@ export const pgRepository = {
         reading.lightRaw,
         reading.lightPercent,
         reading.lightCategory,
+        Math.round(Number(reading.rainRaw ?? 0)),
+        Number(reading.rainPercent ?? 0),
+        reading.rainStatus || 'Kering',
         reading.environmentCondition,
         Boolean(reading.isSimulated),
         reading.recordedAt || null,
@@ -606,7 +621,15 @@ export const pgRepository = {
     return mapReading(rows[0]);
   },
 
-  async getReadings({ deviceId = null, startDate = null, endDate = null, rangeHours = null, limit = 200, order = 'DESC' } = {}) {
+  async getReadings({
+    deviceId = null,
+    startDate = null,
+    endDate = null,
+    rangeHours = null,
+    limit = 200,
+    order = 'DESC',
+    skipStats = false,
+  } = {}) {
     const conditions = [];
     const params = [];
 
@@ -630,29 +653,8 @@ export const pgRepository = {
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const safeOrder = order === 'ASC' ? 'ASC' : 'DESC';
 
-    const countQuery = await getPool().query(
-      `SELECT COUNT(*)::int AS total FROM sensor_readings sr ${where}`,
-      params
-    );
-
-    const statsQuery = await getPool().query(
-      `SELECT
-        COUNT(*)::int AS count,
-        COALESCE(AVG(temperature), 0) AS temp_avg,
-        COALESCE(MIN(temperature), 0) AS temp_min,
-        COALESCE(MAX(temperature), 0) AS temp_max,
-        COALESCE(AVG(humidity), 0) AS hum_avg,
-        COALESCE(MIN(humidity), 0) AS hum_min,
-        COALESCE(MAX(humidity), 0) AS hum_max,
-        COALESCE(AVG(light_raw), 0) AS light_avg,
-        COALESCE(MIN(light_raw), 0) AS light_min,
-        COALESCE(MAX(light_raw), 0) AS light_max
-       FROM sensor_readings sr ${where}`,
-      params
-    );
-
     const limitParams = [...params, Number(limit)];
-    const { rows } = await getPool().query(
+    const readingsQuery = getPool().query(
       `SELECT sr.*, d.device_code, d.name AS device_name, COALESCE(l.name, d.location_name) AS location_name
        FROM sensor_readings sr
        JOIN devices d ON d.id = sr.device_id
@@ -662,6 +664,38 @@ export const pgRepository = {
        LIMIT $${limitParams.length}`,
       limitParams
     );
+
+    if (skipStats) {
+      const { rows } = await readingsQuery;
+      return {
+        readings: rows.map(mapReading),
+        totalAvailable: rows.length,
+        stats: null,
+      };
+    }
+
+    const [countQuery, statsQuery, { rows }] = await Promise.all([
+      getPool().query(`SELECT COUNT(*)::int AS total FROM sensor_readings sr ${where}`, params),
+      getPool().query(
+        `SELECT
+          COUNT(*)::int AS count,
+          COALESCE(AVG(temperature), 0) AS temp_avg,
+          COALESCE(MIN(temperature), 0) AS temp_min,
+          COALESCE(MAX(temperature), 0) AS temp_max,
+          COALESCE(AVG(humidity), 0) AS hum_avg,
+          COALESCE(MIN(humidity), 0) AS hum_min,
+          COALESCE(MAX(humidity), 0) AS hum_max,
+          COALESCE(AVG(light_raw), 0) AS light_avg,
+          COALESCE(MIN(light_raw), 0) AS light_min,
+          COALESCE(MAX(light_raw), 0) AS light_max,
+          COALESCE(AVG(rain_raw), 0) AS rain_avg,
+          COALESCE(MIN(rain_raw), 0) AS rain_min,
+          COALESCE(MAX(rain_raw), 0) AS rain_max
+         FROM sensor_readings sr ${where}`,
+        params
+      ),
+      readingsQuery,
+    ]);
 
     const st = statsQuery.rows[0];
     return {
@@ -683,6 +717,11 @@ export const pgRepository = {
           avg: Math.round(Number(st.light_avg)),
           min: Math.round(Number(st.light_min)),
           max: Math.round(Number(st.light_max)),
+        },
+        rainRaw: {
+          avg: Math.round(Number(st.rain_avg)),
+          min: Math.round(Number(st.rain_min)),
+          max: Math.round(Number(st.rain_max)),
         },
       },
     };
@@ -731,11 +770,14 @@ export const pgRepository = {
            humidity_max_threshold = $5,
            light_dark_threshold = $6,
            light_bright_threshold = $7,
-           notifications_enabled = $8,
-           email_alerts_enabled = $9,
-           alert_email = $10,
-           simulation_enabled = $11,
-           default_theme = $12,
+           rain_drizzle_threshold = $8,
+           rain_heavy_threshold = $9,
+           rain_alert_enabled = $10,
+           notifications_enabled = $11,
+           email_alerts_enabled = $12,
+           alert_email = $13,
+           simulation_enabled = $14,
+           default_theme = $15,
            updated_at = NOW()
        WHERE id = 1
        RETURNING *`,
@@ -747,6 +789,9 @@ export const pgRepository = {
         payload.humidityMaxThreshold,
         payload.lightDarkThreshold,
         payload.lightBrightThreshold,
+        payload.rainDrizzleThreshold ?? 900,
+        payload.rainHeavyThreshold ?? 2600,
+        payload.rainAlertEnabled ?? true,
         payload.notificationsEnabled,
         payload.emailAlertsEnabled,
         payload.alertEmail || '',

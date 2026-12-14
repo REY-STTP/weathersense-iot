@@ -63,6 +63,9 @@ export interface SensorReading {
   lightRaw: number;
   lightPercent: number;
   lightCategory: string;
+  rainRaw?: number;
+  rainPercent?: number;
+  rainStatus?: string;
   environmentCondition: string;
   isSimulated: boolean;
   recordedAt: string;
@@ -81,7 +84,7 @@ export interface DeviceEvent {
 
 export interface EnvironmentAnalysis {
   condition: string;
-  level: 'optimal' | 'warm' | 'hot' | 'humid' | 'dim' | 'dark' | 'caution';
+  level: 'optimal' | 'warm' | 'hot' | 'humid' | 'dim' | 'dark' | 'caution' | 'rainy';
   summary: string;
   explanation: string[];
   recommendations: string[];
@@ -90,16 +93,21 @@ export interface EnvironmentAnalysis {
   dewPointApprox: number;
   lightLevelLabel: string;
   lightPercent: number;
+  rainStatus?: string;
+  rainPercent?: number;
+  isRaining?: boolean;
   deltas: {
     temperature: number;
     humidity: number;
     lightRaw: number;
+    rainRaw?: number;
     windowMinutes: number;
   };
   trends: {
     temperature: 'naik' | 'turun' | 'stabil';
     humidity: 'naik' | 'turun' | 'stabil';
     light: 'meningkat' | 'menurun' | 'stabil';
+    rain?: 'meningkat' | 'menurun' | 'stabil';
   };
   evaluatedAt: string;
   isSimulated: boolean;
@@ -113,6 +121,9 @@ export interface SystemSettings {
   humidityMaxThreshold: number;
   lightDarkThreshold: number;
   lightBrightThreshold: number;
+  rainDrizzleThreshold: number;
+  rainHeavyThreshold: number;
+  rainAlertEnabled: boolean;
   notificationsEnabled: boolean;
   emailAlertsEnabled: boolean;
   alertEmail: string;
@@ -140,6 +151,7 @@ export interface SensorStats {
   temperature: { avg: number; min: number; max: number };
   humidity: { avg: number; min: number; max: number };
   lightRaw: { avg: number; min: number; max: number };
+  rainRaw?: { avg: number; min: number; max: number };
 }
 
 export interface DashboardPayload {
@@ -148,6 +160,7 @@ export interface DashboardPayload {
   latestReading: SensorReading | null;
   recentReadings: SensorReading[];
   analysis: EnvironmentAnalysis | null;
+  alerts?: string[];
   isSimulated: boolean;
   storageDriver: 'postgresql' | 'simulation';
   serverTime: string;
@@ -173,7 +186,12 @@ export interface LiveMonitoringResponse {
   isSimulated: boolean;
   thresholds: Pick<
     SystemSettings,
-    'tempMinThreshold' | 'tempMaxThreshold' | 'humidityMinThreshold' | 'humidityMaxThreshold'
+    | 'tempMinThreshold'
+    | 'tempMaxThreshold'
+    | 'humidityMinThreshold'
+    | 'humidityMaxThreshold'
+    | 'rainDrizzleThreshold'
+    | 'rainHeavyThreshold'
   >;
 }
 

@@ -2,10 +2,13 @@ import { env } from '../config/env.js';
 import { getRepository } from '../models/repository.js';
 import {
   classifyLight,
+  classifyRain,
   classifyEnvironmentPoint,
   analyzeEnvironment,
 } from '../services/analysisService.js';
 import { markRealDeviceIngest } from '../services/simulatorService.js';
+
+const lastAlertLogAt = new Map();
 
 async function resolveSelectedDevice(repo, deviceIdQuery) {
   const devices = await repo.listDevices({
@@ -34,6 +37,7 @@ export async function getDashboardData(req, res, next) {
     let latestReading = null;
     let recentReadings = [];
     let analysis = null;
+    const alerts = [];
 
     if (activeDevice) {
       latestReading = await repo.getLatestReading(activeDevice.id);
@@ -46,6 +50,25 @@ export async function getDashboardData(req, res, next) {
       recentReadings = historyRes.readings;
       if (latestReading) {
         analysis = analyzeEnvironment(latestReading, recentReadings, settings);
+        if (analysis?.isRaining && settings.rainAlertEnabled !== false) {
+          alerts.push(
+            `${analysis.rainStatus} terdeteksi (${analysis.rainPercent}% / ${latestReading.rainRaw ?? 0} ADC)`
+          );
+        }
+        if (latestReading.temperature > settings.tempMaxThreshold) {
+          alerts.push(
+            `Suhu ${latestReading.temperature}°C melebihi batas atas (${settings.tempMaxThreshold}°C)`
+          );
+        } else if (latestReading.temperature < settings.tempMinThreshold) {
+          alerts.push(
+            `Suhu ${latestReading.temperature}°C di bawah batas minimum (${settings.tempMinThreshold}°C)`
+          );
+        }
+        if (latestReading.humidity > settings.humidityMaxThreshold) {
+          alerts.push(
+            `Kelembapan ${latestReading.humidity}% melebihi batas atas (${settings.humidityMaxThreshold}%)`
+          );
+        }
       }
     }
 
@@ -57,6 +80,7 @@ export async function getDashboardData(req, res, next) {
         latestReading,
         recentReadings,
         analysis,
+        alerts,
         isSimulated: Boolean(latestReading?.isSimulated),
         storageDriver: repo.driver,
         serverTime: new Date().toISOString(),
@@ -104,6 +128,8 @@ export async function getLiveMonitoringData(req, res, next) {
           tempMaxThreshold: settings.tempMaxThreshold,
           humidityMinThreshold: settings.humidityMinThreshold,
           humidityMaxThreshold: settings.humidityMaxThreshold,
+          rainDrizzleThreshold: settings.rainDrizzleThreshold ?? 900,
+          rainHeavyThreshold: settings.rainHeavyThreshold ?? 2600,
         },
       },
     });
@@ -198,6 +224,9 @@ export async function exportHistoricalCsv(req, res, next) {
       'Intensitas Cahaya ADC (0-4095)',
       'Cahaya Relatif (%)',
       'Kategori Cahaya',
+      'Sensor Hujan ADC (0-4095)',
+      'Intensitas Hujan (%)',
+      'Status Hujan',
       'Indikasi Kondisi Lingkungan',
       'Sumber Data',
     ];
@@ -224,6 +253,9 @@ export async function exportHistoricalCsv(req, res, next) {
           r.lightRaw,
           r.lightPercent,
           r.lightCategory,
+          r.rainRaw ?? 0,
+          r.rainPercent ?? 0,
+          r.rainStatus || 'Kering',
           r.environmentCondition,
           r.isSimulated ? 'Data Simulasi' : 'Sensor ESP32 Aktual',
         ]
@@ -301,7 +333,13 @@ export async function ingestSensorData(req, res, next) {
       }
     }
 
-    const { device_id: deviceCode, temperature, humidity, light_raw: lightRaw } = req.body;
+    const {
+      device_id: deviceCode,
+      temperature,
+      humidity,
+      light_raw: lightRaw,
+      rain_raw: rainRaw = 0,
+    } = req.body;
     const repo = getRepository();
 
     // Auto-discovery: ESP32 yang menyala & mengirim data otomatis terdeteksi & berstatus terhubung
@@ -316,7 +354,14 @@ export async function ingestSensorData(req, res, next) {
 
     const settings = await repo.getSettings();
     const { lightPercent, lightCategory } = classifyLight(lightRaw, settings);
-    const environmentCondition = classifyEnvironmentPoint(temperature, humidity, lightRaw, settings);
+    const { rainPercent, rainStatus, isRaining } = classifyRain(rainRaw, settings);
+    const environmentCondition = classifyEnvironmentPoint(
+      temperature,
+      humidity,
+      lightRaw,
+      settings,
+      rainRaw
+    );
 
     markRealDeviceIngest(device.id);
 
@@ -327,14 +372,18 @@ export async function ingestSensorData(req, res, next) {
       lightRaw: Math.round(Number(lightRaw)),
       lightPercent,
       lightCategory,
+      rainRaw: Math.round(Number(rainRaw)),
+      rainPercent,
+      rainStatus,
       environmentCondition,
       isSimulated: false,
     });
 
-    await repo.touchDeviceSeen(device.id, 'online');
-
-    // Catat event bila melebihi ambang batas sensor
+    // Catat event bila melebihi ambang batas sensor atau terdeteksi hujan (cooldown 60 dtk agar tidak spam log)
     const alerts = [];
+    if (isRaining && settings.rainAlertEnabled !== false) {
+      alerts.push(`${rainStatus} terdeteksi (${rainPercent}% / ${Math.round(Number(rainRaw))} ADC)`);
+    }
     if (temperature > settings.tempMaxThreshold) {
       alerts.push(`Suhu ${temperature}°C melebihi batas atas (${settings.tempMaxThreshold}°C)`);
     } else if (temperature < settings.tempMinThreshold) {
@@ -344,37 +393,30 @@ export async function ingestSensorData(req, res, next) {
       alerts.push(`Kelembapan ${humidity}% melebihi batas atas (${settings.humidityMaxThreshold}%)`);
     }
 
-    if (alerts.length > 0 && settings.notificationsEnabled) {
-      await repo.insertEvent(
-        device.id,
-        'ALERT_THRESHOLD',
-        `Peringatan ambang batas pada ${device.deviceCode}: ${alerts.join('; ')}.`,
-        { temperature, humidity, lightRaw }
-      );
-    }
-
     const recentRes = await repo.getReadings({
       deviceId: device.id,
       rangeHours: 2,
       limit: 40,
       order: 'ASC',
+      skipStats: true,
     });
     const analysis = analyzeEnvironment(inserted, recentRes.readings, settings);
-    const updatedDevice = await repo.getDeviceById(device.id);
 
+    // Pancarkan ke seluruh klien frontend SEGERA (zero delay sebelum penulisan log event sekunder)
     const io = req.app.get('io');
     if (io) {
       io.emit('sensor:update', {
         reading: inserted,
-        device: updatedDevice,
+        device,
         analysis,
         alerts,
       });
-      if (isNew || !updatedDevice.locationId) {
-        io.emit('device:updated', { action: 'discovered', device: updatedDevice });
+      if (isNew) {
+        io.emit('device:updated', { action: 'discovered', device });
       }
     }
 
+    // Respons HTTP dikirim secepat mungkin ke ESP32
     res.status(201).json({
       success: true,
       message: 'Data sensor ESP32 berhasil diterima dan disimpan.',
@@ -383,6 +425,23 @@ export async function ingestSensorData(req, res, next) {
         sendIntervalSeconds: settings.sendIntervalSeconds,
       },
     });
+
+    // Penulisan audit log alert dilakukan di background setelah respons & socket emit terkirim
+    if (alerts.length > 0 && settings.notificationsEnabled) {
+      const nowMs = Date.now();
+      const lastAlertMs = lastAlertLogAt.get(device.id) || 0;
+      if (nowMs - lastAlertMs >= 60_000) {
+        lastAlertLogAt.set(device.id, nowMs);
+        repo
+          .insertEvent(
+            device.id,
+            isRaining ? 'ALERT_RAIN' : 'ALERT_THRESHOLD',
+            `Peringatan pada ${device.deviceCode}: ${alerts.join('; ')}.`,
+            { temperature, humidity, lightRaw, rainRaw, rainStatus }
+          )
+          .catch(() => {});
+      }
+    }
   } catch (err) {
     next(err);
   }

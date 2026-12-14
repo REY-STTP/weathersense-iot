@@ -1,5 +1,10 @@
 import { getRepository } from '../models/repository.js';
-import { classifyLight, classifyEnvironmentPoint, analyzeEnvironment } from './analysisService.js';
+import {
+  classifyLight,
+  classifyRain,
+  classifyEnvironmentPoint,
+  analyzeEnvironment,
+} from './analysisService.js';
 
 let timerHandle = null;
 let ioRef = null;
@@ -46,9 +51,21 @@ export async function seedInitialSimulationForDevice(deviceId, io = ioRef) {
       const lightRaw = Math.round(
         Math.min(4040, Math.max(120, 260 + solarWave * 3100 + Math.sin(i * 1.1) * 160))
       );
+      const rainWave = Math.max(0, Math.sin(i * 0.45 - 1.2));
+      const rainRaw =
+        humidity >= 79 && rainWave > 0.65
+          ? Math.round(Math.min(3400, 600 + rainWave * 2100))
+          : Math.round(Math.max(0, Math.random() * 140));
 
       const { lightPercent, lightCategory } = classifyLight(lightRaw, settings);
-      const environmentCondition = classifyEnvironmentPoint(temperature, humidity, lightRaw, settings);
+      const { rainPercent, rainStatus } = classifyRain(rainRaw, settings);
+      const environmentCondition = classifyEnvironmentPoint(
+        temperature,
+        humidity,
+        lightRaw,
+        settings,
+        rainRaw
+      );
 
       lastInserted = await repo.insertReading({
         deviceId,
@@ -57,6 +74,9 @@ export async function seedInitialSimulationForDevice(deviceId, io = ioRef) {
         lightRaw,
         lightPercent,
         lightCategory,
+        rainRaw,
+        rainPercent,
+        rainStatus,
         environmentCondition,
         isSimulated: true,
         recordedAt: ts.toISOString(),
@@ -130,8 +150,26 @@ async function generateSimulatedTick() {
         )
       );
 
+      const baseRain = latest ? Number(latest.rainRaw ?? 0) : 40;
+      const shouldShower = humidity > 78 && Math.random() < 0.18;
+      const targetRain = shouldShower
+        ? 1100 + Math.random() * 1900
+        : baseRain > 400
+        ? baseRain * 0.72
+        : Math.random() * 90;
+      const rainRaw = Math.round(
+        Math.min(4095, Math.max(0, baseRain + (targetRain - baseRain) * 0.3 + (Math.random() - 0.5) * 80))
+      );
+
       const { lightPercent, lightCategory } = classifyLight(lightRaw, settings);
-      const environmentCondition = classifyEnvironmentPoint(temperature, humidity, lightRaw, settings);
+      const { rainPercent, rainStatus, isRaining } = classifyRain(rainRaw, settings);
+      const environmentCondition = classifyEnvironmentPoint(
+        temperature,
+        humidity,
+        lightRaw,
+        settings,
+        rainRaw
+      );
 
       const inserted = await repo.insertReading({
         deviceId: dev.id,
@@ -140,11 +178,25 @@ async function generateSimulatedTick() {
         lightRaw,
         lightPercent,
         lightCategory,
+        rainRaw,
+        rainPercent,
+        rainStatus,
         environmentCondition,
         isSimulated: true,
       });
 
       await repo.touchDeviceSeen(dev.id, 'online');
+
+      const alerts = [];
+      if (isRaining && settings.rainAlertEnabled !== false) {
+        alerts.push(`${rainStatus} terdeteksi (${rainPercent}% / ${rainRaw} ADC)`);
+      }
+      if (temperature > settings.tempMaxThreshold) {
+        alerts.push(`Suhu ${temperature}°C melebihi batas atas (${settings.tempMaxThreshold}°C)`);
+      }
+      if (humidity > settings.humidityMaxThreshold) {
+        alerts.push(`Kelembapan ${humidity}% melebihi batas atas (${settings.humidityMaxThreshold}%)`);
+      }
 
       const recentRes = await repo.getReadings({ deviceId: dev.id, rangeHours: 2, limit: 40, order: 'ASC' });
       const analysis = analyzeEnvironment(inserted, recentRes.readings, settings);
@@ -154,6 +206,7 @@ async function generateSimulatedTick() {
           reading: inserted,
           device: await repo.getDeviceById(dev.id),
           analysis,
+          alerts,
         });
       }
     }

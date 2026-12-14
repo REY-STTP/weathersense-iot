@@ -3,9 +3,18 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useTheme } from '../../context/ThemeContext';
 import { useWeatherScene } from '../../context/WeatherSceneContext';
 
+const RAIN_DROPS = Array.from({ length: 36 }, (_, idx) => ({
+  id: idx,
+  left: `${(idx * 2.85 + (idx % 3) * 1.1) % 100}%`,
+  height: `${48 + (idx % 5) * 16}px`,
+  duration: `${0.85 + (idx % 7) * 0.14}s`,
+  delay: `${-((idx * 0.23) % 2.4)}s`,
+  opacity: 0.22 + (idx % 4) * 0.12,
+}));
+
 /**
  * Latar pemandangan foto resolusi tinggi yang berubah otomatis sesuai kondisi cuaca
- * dari pembacaan sensor internal (cerah, terik, mendung, lembap/berkabut, senja, malam).
+ * dari pembacaan 3 sensor internal (cerah, terik, mendung, hujan, lembap/berkabut, senja, malam).
  */
 export const ScenicWeatherBackground: React.FC = () => {
   const { theme } = useTheme();
@@ -33,6 +42,25 @@ export const ScenicWeatherBackground: React.FC = () => {
           />
         </motion.div>
       </AnimatePresence>
+
+      {/* Animasi rintik hujan halus saat sensor Raindrop mendeteksi hujan/gerimis */}
+      {scene.key === 'rainy' && (
+        <div className="absolute inset-0 overflow-hidden opacity-85">
+          {RAIN_DROPS.map((drop) => (
+            <span
+              key={drop.id}
+              className="rain-streak"
+              style={{
+                left: drop.left,
+                height: drop.height,
+                opacity: drop.opacity,
+                animationDuration: drop.duration,
+                animationDelay: drop.delay,
+              }}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Subtle atmospheric color glow */}
       <div

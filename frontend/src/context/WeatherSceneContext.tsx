@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { sensorService } from '../services/sensorService';
 import { deviceService } from '../services/deviceService';
 import { getSocket } from '../services/socketService';
@@ -32,10 +32,14 @@ export const WeatherSceneProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [manualPreviewScene, setManualPreviewScene] = useState<WeatherSceneKey | null>(null);
   const [devices, setDevices] = useState<Device[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
+  const selectedDeviceIdRef = useRef<string>('');
+
+  selectedDeviceIdRef.current = selectedDeviceId;
 
   const syncFromSensor = useCallback(
     (reading: SensorReading | null, analysis?: EnvironmentAnalysis | null) => {
-      setAutoSceneKey(resolveWeatherSceneFromSensor(reading, analysis));
+      const nextScene = resolveWeatherSceneFromSensor(reading, analysis);
+      setAutoSceneKey((prev) => (prev === nextScene ? prev : nextScene));
     },
     []
   );
@@ -56,8 +60,8 @@ export const WeatherSceneProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   useEffect(() => {
     let active = true;
-    refreshPublicDevices();
 
+    // 1 request awal yang sudah mencakup daftar perangkat & reading terbaru
     sensorService
       .getDashboard()
       .then((res) => {
@@ -65,7 +69,8 @@ export const WeatherSceneProvider: React.FC<{ children: React.ReactNode }> = ({ 
         if (res.devices?.length) setDevices(res.devices);
         if (res.activeDevice) setSelectedDeviceId((prev) => prev || res.activeDevice!.id);
         if (res.latestReading) {
-          setAutoSceneKey(resolveWeatherSceneFromSensor(res.latestReading, res.analysis));
+          const nextScene = resolveWeatherSceneFromSensor(res.latestReading, res.analysis);
+          setAutoSceneKey((prev) => (prev === nextScene ? prev : nextScene));
         }
       })
       .catch(() => {});
@@ -75,17 +80,18 @@ export const WeatherSceneProvider: React.FC<{ children: React.ReactNode }> = ({ 
       reading: SensorReading;
       analysis?: EnvironmentAnalysis | null;
     }) => {
-      if (payload?.reading) {
-        setSelectedDeviceId((currentId) => {
-          if (!currentId || payload.reading.deviceId === currentId) {
-            setAutoSceneKey(resolveWeatherSceneFromSensor(payload.reading, payload.analysis));
-          }
-          return currentId;
-        });
+      if (!payload?.reading) return;
+      const currentId = selectedDeviceIdRef.current;
+      if (!currentId || payload.reading.deviceId === currentId) {
+        const nextScene = resolveWeatherSceneFromSensor(payload.reading, payload.analysis);
+        setAutoSceneKey((prev) => (prev === nextScene ? prev : nextScene));
       }
     };
 
-    const handleDeviceUpdated = () => refreshPublicDevices();
+    const handleDeviceUpdated = (event?: { action?: string }) => {
+      if (event?.action === 'heartbeat') return;
+      refreshPublicDevices();
+    };
 
     socket.on('sensor:update', handleUpdate);
     socket.on('device:updated', handleDeviceUpdated);

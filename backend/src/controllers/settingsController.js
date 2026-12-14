@@ -21,7 +21,7 @@ export async function getAdminSettings(_req, res, next) {
           totalReadings: metrics.totalReadings,
           uptimeSeconds: Math.round(process.uptime()),
           nodeVersion: process.version,
-          externalWeatherApi: 'Tidak digunakan (100% sensor lokal DHT11 & LDR)',
+          externalWeatherApi: 'Tidak digunakan (100% sensor lokal DHT11, LDR & Raindrop MH-RD)',
         },
       },
     });
@@ -51,6 +51,12 @@ export async function updateAdminSettings(req, res, next) {
       return res.status(400).json({
         success: false,
         message: 'Ambang batas cahaya gelap (ADC) harus lebih kecil dari batas cahaya terang.',
+      });
+    }
+    if (payload.rainDrizzleThreshold >= payload.rainHeavyThreshold) {
+      return res.status(400).json({
+        success: false,
+        message: 'Ambang batas gerimis (ADC) harus lebih kecil dari batas hujan deras.',
       });
     }
 

@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MapPin, Plus } from 'lucide-react';
 import { sensorService } from '../services/sensorService';
 import { useWeatherScene } from '../context/WeatherSceneContext';
-import { useSocket, type SensorUpdateEvent } from '../hooks/useSocket';
+import { useSocket, type DeviceUpdateEvent, type SensorUpdateEvent } from '../hooks/useSocket';
 import { ErrorState, LoadingState } from '../components/ui/GlassPrimitives';
 import { UserWeatherView } from '../components/dashboard/UserWeatherView';
 import type { DashboardPayload } from '../types';
@@ -13,6 +13,7 @@ export const DashboardPage: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const loadedDeviceIdRef = useRef<string | null>(null);
 
   const fetchDashboard = useCallback(
     async (devId?: string) => {
@@ -22,9 +23,10 @@ export const DashboardPage: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 
         setData(res);
         setDevices(res.devices || []);
         syncFromSensor(res.latestReading, res.analysis);
+        loadedDeviceIdRef.current = res.activeDevice?.id || '';
         if (!res.activeDevice) {
           setSelectedDeviceId('');
-        } else if (!devId) {
+        } else if (!devId && res.activeDevice.id !== selectedDeviceId) {
           setSelectedDeviceId(res.activeDevice.id);
         }
       } catch (err) {
@@ -33,27 +35,41 @@ export const DashboardPage: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 
         setLoading(false);
       }
     },
-    [syncFromSensor, setDevices, setSelectedDeviceId]
+    [syncFromSensor, setDevices, setSelectedDeviceId, selectedDeviceId]
   );
 
   useEffect(() => {
+    // Hindari double HTTP fetch saat initial load baru saja menetapkan activeDevice.id
+    if (selectedDeviceId && loadedDeviceIdRef.current === selectedDeviceId) {
+      return;
+    }
     fetchDashboard(selectedDeviceId);
   }, [fetchDashboard, selectedDeviceId]);
 
   const handleSocketSensorUpdate = useCallback(
     (payload: SensorUpdateEvent) => {
+      if (!payload?.reading) return;
+      const activeId = loadedDeviceIdRef.current;
+      if (activeId && payload.reading.deviceId !== activeId) return;
+
+      syncFromSensor(payload.reading, payload.analysis);
       setData((prev) => {
         if (!prev?.activeDevice) return prev;
         if (payload.reading.deviceId !== prev.activeDevice.id) return prev;
 
-        const nextRecent = [...prev.recentReadings, payload.reading].slice(-45);
-        syncFromSensor(payload.reading, payload.analysis);
+        const last = prev.recentReadings[prev.recentReadings.length - 1];
+        const nextRecent =
+          last && String(last.id) === String(payload.reading.id)
+            ? prev.recentReadings
+            : [...prev.recentReadings, payload.reading].slice(-45);
+
         return {
           ...prev,
           activeDevice: payload.device || prev.activeDevice,
           latestReading: payload.reading,
           recentReadings: nextRecent,
           analysis: payload.analysis || prev.analysis,
+          alerts: payload.alerts ?? prev.alerts,
           isSimulated: payload.reading.isSimulated,
         };
       });
@@ -61,9 +77,22 @@ export const DashboardPage: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 
     [syncFromSensor]
   );
 
-  const handleDeviceUpdated = useCallback(() => {
-    fetchDashboard(selectedDeviceId);
-  }, [fetchDashboard, selectedDeviceId]);
+  const handleDeviceUpdated = useCallback(
+    (event: DeviceUpdateEvent) => {
+      if (event.action === 'heartbeat') {
+        if (event.device) {
+          setData((prev) => {
+            if (!prev?.activeDevice || prev.activeDevice.id !== event.device?.id) return prev;
+            return { ...prev, activeDevice: event.device };
+          });
+        }
+        return;
+      }
+      loadedDeviceIdRef.current = null;
+      fetchDashboard(selectedDeviceId);
+    },
+    [fetchDashboard, selectedDeviceId]
+  );
 
   const { connected } = useSocket({
     onSensorUpdate: handleSocketSensorUpdate,
@@ -74,7 +103,6 @@ export const DashboardPage: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 
   if (error) return <ErrorState message={error} onRetry={() => fetchDashboard(selectedDeviceId)} />;
   if (!data) return null;
 
-  // Di mode Admin saat belum ada lokasi, tampilkan tombol langsung ke Manajemen Lokasi
   if (mode === 'admin' && !data.activeDevice) {
     return (
       <div className="mx-auto mt-6 max-w-2xl">
@@ -102,7 +130,6 @@ export const DashboardPage: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 
     );
   }
 
-  // Baik User maupun Admin melihat tampilan monitoring Liquid Glass seragam yang bersih & padat
   return (
     <div className="space-y-3.5">
       {mode === 'admin' && data.devices.length > 1 && (
@@ -118,7 +145,7 @@ export const DashboardPage: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 
           >
             {data.devices.map((d) => (
               <option key={d.id} value={d.id}>
-                {d.locationName} ({d.deviceCode})
+                {d.locationName || d.name} ({d.deviceCode})
               </option>
             ))}
           </select>

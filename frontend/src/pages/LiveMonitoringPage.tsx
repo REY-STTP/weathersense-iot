@@ -194,7 +194,7 @@ export const LiveMonitoringPage: React.FC = () => {
       </GlassCard>
 
       {/* Latest Live Metric Cards — Padat dengan Ikon Proper */}
-      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <GlassCard className={`p-4 ${pulseFlag ? 'ring-2 ring-orange-300/60' : ''}`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
@@ -238,7 +238,7 @@ export const LiveMonitoringPage: React.FC = () => {
             <div className="flex items-center gap-3">
               <SensorIconBadge kind="light" lightRaw={latest?.lightRaw} size="sm" />
               <div>
-                <p className="text-xs font-semibold text-muted-glass">Intensitas Cahaya (LDR ADC)</p>
+                <p className="text-xs font-semibold text-muted-glass">Intensitas Cahaya (LDR)</p>
                 <p className="text-[11px] text-slate-500">
                   {latest?.lightCategory || '—'} • Skala 0–4.095
                 </p>
@@ -253,9 +253,30 @@ export const LiveMonitoringPage: React.FC = () => {
             </span>
           </p>
         </GlassCard>
+
+        <GlassCard className={`p-4 ${pulseFlag ? 'ring-2 ring-cyan-300/60' : ''}`}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <SensorIconBadge kind="rain" size="sm" />
+              <div>
+                <p className="text-xs font-semibold text-muted-glass">Deteksi Hujan (MH-RD)</p>
+                <p className="text-[11px] text-slate-500">
+                  {latest?.rainStatus || 'Kering'} • Batas ≥ {data.thresholds.rainDrizzleThreshold ?? 900}
+                </p>
+              </div>
+            </div>
+            <Activity className="h-4 w-4 text-cyan-400" />
+          </div>
+          <p className="heading-navy mt-3 text-3xl font-light tabular-nums">
+            {formatIntegerID(latest?.rainRaw ?? 0)}{' '}
+            <span className="text-sm font-semibold text-cyan-600">
+              ADC ({formatNumberID(latest?.rainPercent ?? 0, 0)}%)
+            </span>
+          </p>
+        </GlassCard>
       </div>
 
-      {/* Individual Live Charts — Padat & Proporsional */}
+      {/* Individual Live Charts — 2x2 Proporsional */}
       <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-2">
         <GlassCard className="p-4 sm:p-5">
           <div className="mb-3 flex items-center justify-between">
@@ -283,21 +304,38 @@ export const LiveMonitoringPage: React.FC = () => {
           <SingleSensorChart readings={data.readings} metric="humidity" height={225} />
         </GlassCard>
 
-        <GlassCard className="p-4 sm:p-5 xl:col-span-2">
+        <GlassCard className="p-4 sm:p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="heading-navy text-sm sm:text-base">
-                Grafik Intensitas Cahaya Relatif Real-Time (LDR ADC)
+                Grafik Intensitas Cahaya (LDR ADC)
               </h2>
               <p className="text-xs text-muted-glass">
-                Nilai mentah ADC 12-bit ESP32 (0–4.095). Tidak ditampilkan sebagai lux sebelum kalibrasi sensor dilakukan.
+                Nilai mentah ADC 12-bit ESP32 (0–4.095) • {rangeHours} jam terakhir
               </p>
             </div>
             <span className="rounded-full border border-violet-300/35 bg-violet-500/20 px-3 py-0.5 text-xs font-bold text-violet-700">
               {formatIntegerID(latest?.lightRaw)} ADC • {latest?.lightCategory || '—'}
             </span>
           </div>
-          <SingleSensorChart readings={data.readings} metric="lightRaw" height={235} />
+          <SingleSensorChart readings={data.readings} metric="lightRaw" height={225} />
+        </GlassCard>
+
+        <GlassCard className="p-4 sm:p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="heading-navy text-sm sm:text-base">
+                Grafik Deteksi Tetesan Hujan (Raindrop MH-RD)
+              </h2>
+              <p className="text-xs text-muted-glass">
+                Skala 0 (Kering) – 4.095 (Hujan Deras) • {rangeHours} jam terakhir
+              </p>
+            </div>
+            <span className="rounded-full border border-cyan-300/35 bg-cyan-500/20 px-3 py-0.5 text-xs font-bold text-cyan-700">
+              {formatIntegerID(latest?.rainRaw ?? 0)} ADC • {latest?.rainStatus || 'Kering'}
+            </span>
+          </div>
+          <SingleSensorChart readings={data.readings} metric="rainRaw" height={225} />
         </GlassCard>
       </div>
     </div>

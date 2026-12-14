@@ -401,10 +401,37 @@
     color: #fda4af !important;
   }
 
+  .scenic-shell .text-cyan-600,
+  .scenic-shell .text-cyan-700 {
+    color: #67e8f9 !important;
+  }
+
   .scenic-shell .text-slate-500,
   .scenic-shell .text-slate-600 {
     color: rgba(255, 255, 255, 0.74) !important;
   }
+}
+
+/* Subtle atmospheric rain overlay for rainy weather scene */
+@keyframes rain-fall {
+  0% {
+    transform: translate3d(0, -10%, 0);
+  }
+  100% {
+    transform: translate3d(-4%, 100%, 0);
+  }
+}
+
+.rain-streak {
+  position: absolute;
+  top: -15%;
+  width: 1.5px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(186, 230, 253, 0.52) 65%, rgba(255, 255, 255, 0.78) 100%);
+  animation-name: rain-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
 }
 
 /* Custom sleek scrollbar */

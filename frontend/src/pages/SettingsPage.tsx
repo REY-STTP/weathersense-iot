@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Activity,
   Bell,
+  CloudRain,
   Database,
   KeyRound,
   Moon,
@@ -11,13 +13,15 @@ import {
   User,
 } from 'lucide-react';
 import { settingsService } from '../services/settingsService';
+import { sensorService } from '../services/sensorService';
 import { authService } from '../services/authService';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
+import { useSocket, type SensorUpdateEvent } from '../hooks/useSocket';
 import { ErrorState, GlassCard, LoadingState } from '../components/ui/GlassPrimitives';
 import { formatIntegerID, formatUptimeID } from '../utils/formatters';
-import type { SystemInfo, SystemSettings } from '../types';
+import type { SensorReading, SystemInfo, SystemSettings } from '../types';
 
 export const SettingsPage: React.FC = () => {
   const { user, setUser } = useAuth();
@@ -42,6 +46,24 @@ export const SettingsPage: React.FC = () => {
 
   // System settings save state
   const [savingSystem, setSavingSystem] = useState(false);
+
+  // Live ADC calibration state (menerima pembacaan langsung LDR & Raindrop dari ESP32)
+  const [liveReading, setLiveReading] = useState<SensorReading | null>(null);
+
+  const handleLiveSensor = useCallback((payload: SensorUpdateEvent) => {
+    setLiveReading(payload.reading);
+  }, []);
+
+  const { connected: socketConnected } = useSocket({ onSensorUpdate: handleLiveSensor });
+
+  useEffect(() => {
+    sensorService
+      .getDashboard()
+      .then((res) => {
+        if (res.latestReading) setLiveReading(res.latestReading);
+      })
+      .catch(() => {});
+  }, []);
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
@@ -141,6 +163,14 @@ export const SettingsPage: React.FC = () => {
         'error',
         'Ambang Cahaya Tidak Valid',
         'Batas cahaya gelap (ADC) harus lebih kecil dari batas cahaya terang.'
+      );
+      return;
+    }
+    if ((settings.rainDrizzleThreshold ?? 900) >= (settings.rainHeavyThreshold ?? 2600)) {
+      showToast(
+        'error',
+        'Ambang Hujan Tidak Valid',
+        'Batas gerimis (ADC) harus lebih kecil dari batas hujan deras.'
       );
       return;
     }
@@ -287,7 +317,7 @@ export const SettingsPage: React.FC = () => {
               <div>
                 <h2 className="heading-navy text-base">Interval & Ambang Batas Sensor</h2>
                 <p className="text-xs text-muted-glass">
-                  Atur interval pengiriman data serta batas normal DHT11 dan LDR.
+                  Atur interval pengiriman data serta batas normal DHT11, LDR, dan Raindrop MH-RD.
                 </p>
               </div>
             </div>
@@ -298,7 +328,7 @@ export const SettingsPage: React.FC = () => {
               </label>
               <input
                 type="number"
-                min={2}
+                min={1}
                 max={3600}
                 value={settings.sendIntervalSeconds}
                 onChange={(e) =>
@@ -405,6 +435,136 @@ export const SettingsPage: React.FC = () => {
                 />
               </div>
             </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-navy-800 dark:text-slate-300">
+                  Batas Gerimis Raindrop (ADC)
+                </label>
+                <input
+                  type="number"
+                  min={100}
+                  max={3800}
+                  value={settings.rainDrizzleThreshold ?? 900}
+                  onChange={(e) =>
+                    setSettings({ ...settings, rainDrizzleThreshold: Number(e.target.value) })
+                  }
+                  className="glass-input"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-navy-800 dark:text-slate-300">
+                  Batas Hujan Deras (ADC)
+                </label>
+                <input
+                  type="number"
+                  min={400}
+                  max={4095}
+                  value={settings.rainHeavyThreshold ?? 2600}
+                  onChange={(e) =>
+                    setSettings({ ...settings, rainHeavyThreshold: Number(e.target.value) })
+                  }
+                  className="glass-input"
+                />
+              </div>
+            </div>
+
+            {/* Alat Bantu Kalibrasi ADC Live */}
+            <div className="glass-panel p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="flex items-center gap-1.5 text-xs font-bold text-navy-900 dark:text-white">
+                  <Activity className="h-3.5 w-3.5 text-cyan-500" />
+                  Kalibrasi ADC Langsung (ESP32 Live)
+                </p>
+                <span className="text-[11px] font-semibold text-emerald-600">
+                  {socketConnected ? '● Real-time' : 'Offline'}
+                </span>
+              </div>
+              {liveReading ? (
+                <>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-xl bg-white/15 px-2.5 py-2">
+                      <p className="text-[10px] text-muted-glass">LDR Saat Ini</p>
+                      <p className="font-mono text-sm font-bold text-violet-600">
+                        {formatIntegerID(liveReading.lightRaw)} ADC
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSettings({
+                              ...settings,
+                              lightDarkThreshold: Math.min(4000, Math.max(0, liveReading.lightRaw)),
+                            })
+                          }
+                          className="rounded-md bg-white/20 px-1.5 py-0.5 text-[10px] font-semibold hover:bg-white/30"
+                        >
+                          Set Gelap
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSettings({
+                              ...settings,
+                              lightBrightThreshold: Math.min(4095, Math.max(100, liveReading.lightRaw)),
+                            })
+                          }
+                          className="rounded-md bg-white/20 px-1.5 py-0.5 text-[10px] font-semibold hover:bg-white/30"
+                        >
+                          Set Terang
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl bg-white/15 px-2.5 py-2">
+                      <p className="text-[10px] text-muted-glass">Raindrop Saat Ini</p>
+                      <p className="font-mono text-sm font-bold text-cyan-600">
+                        {formatIntegerID(liveReading.rainRaw ?? 0)} ADC
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSettings({
+                              ...settings,
+                              rainDrizzleThreshold: Math.min(
+                                3800,
+                                Math.max(100, Number(liveReading.rainRaw ?? 900))
+                              ),
+                            })
+                          }
+                          className="rounded-md bg-white/20 px-1.5 py-0.5 text-[10px] font-semibold hover:bg-white/30"
+                        >
+                          Set Gerimis
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSettings({
+                              ...settings,
+                              rainHeavyThreshold: Math.min(
+                                4095,
+                                Math.max(400, Number(liveReading.rainRaw ?? 2600))
+                              ),
+                            })
+                          }
+                          className="rounded-md bg-white/20 px-1.5 py-0.5 text-[10px] font-semibold hover:bg-white/30"
+                        >
+                          Set Deras
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-muted-glass">
+                    Tip: Tutup/senter LDR atau tetesi pelat Raindrop dengan air, lalu klik tombol di atas dan simpan.
+                  </p>
+                </>
+              ) : (
+                <p className="text-[11px] text-muted-glass">
+                  Menunggu pembacaan aktif dari ESP32 untuk kalibrasi nilai ADC mentah secara langsung.
+                </p>
+              )}
+            </div>
           </GlassCard>
 
           {/* Tema, Notifikasi & Mode Simulasi */}
@@ -464,7 +624,7 @@ export const SettingsPage: React.FC = () => {
                     Aktifkan Notifikasi Ambang Batas
                   </p>
                   <p className="text-[11px] text-muted-glass">
-                    Catat event otomatis ketika suhu atau kelembapan melewati batas normal.
+                    Catat event otomatis ketika suhu, kelembapan, atau hujan melewati batas normal.
                   </p>
                 </div>
                 <input
@@ -472,6 +632,26 @@ export const SettingsPage: React.FC = () => {
                   checked={settings.notificationsEnabled}
                   onChange={(e) =>
                     setSettings({ ...settings, notificationsEnabled: e.target.checked })
+                  }
+                  className="h-5 w-5 rounded border-indigo-300 text-indigo-600"
+                />
+              </label>
+
+              <label className="glass-panel flex cursor-pointer items-center justify-between gap-3 p-3.5">
+                <div>
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-navy-900 dark:text-white">
+                    <CloudRain className="h-3.5 w-3.5 text-cyan-500" />
+                    Peringatan Hujan Real-Time (Raindrop)
+                  </p>
+                  <p className="text-[11px] text-muted-glass">
+                    Tampilkan banner peringatan di dashboard dan catat log ketika gerimis/hujan terdeteksi.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.rainAlertEnabled ?? true}
+                  onChange={(e) =>
+                    setSettings({ ...settings, rainAlertEnabled: e.target.checked })
                   }
                   className="h-5 w-5 rounded border-indigo-300 text-indigo-600"
                 />

@@ -19,14 +19,16 @@ export async function deviceHeartbeat(req, res, next) {
     }
 
     const { device_id: deviceCode, name, sensors } = req.body;
-    const { device, isNew } = await getRepository().upsertDiscoveredDevice({
+    const { device, isNew, reconnected } = await getRepository().upsertDiscoveredDevice({
       deviceCode,
       name,
       sensors,
     });
 
+    // Hanya broadcast device:updated jika perangkat baru ditemukan atau baru tersambung ulang
+    // (mencegah badai refetch HTTP setiap 30 detik pada seluruh browser klien)
     const io = req.app.get('io');
-    if (io) {
+    if (io && (isNew || reconnected)) {
       io.emit('device:updated', {
         action: isNew ? 'discovered' : 'heartbeat',
         device,

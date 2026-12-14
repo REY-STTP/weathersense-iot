@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Area,
   AreaChart,
@@ -17,7 +17,7 @@ import { formatDateTimeID, formatTimeShort } from '../../utils/formatters';
 
 interface SingleMetricChartProps {
   readings: SensorReading[];
-  metric: 'temperature' | 'humidity' | 'lightRaw';
+  metric: 'temperature' | 'humidity' | 'lightRaw' | 'rainRaw';
   height?: number;
   scenic?: boolean;
 }
@@ -44,9 +44,16 @@ const METRIC_CONFIG = {
     scenicColor: '#ddd6fe',
     gradientId: 'lightGrad',
   },
+  rainRaw: {
+    label: 'Deteksi Hujan (ADC)',
+    unit: ' ADC',
+    color: '#06b6d4',
+    scenicColor: '#67e8f9',
+    gradientId: 'rainGrad',
+  },
 };
 
-export const SingleSensorChart: React.FC<SingleMetricChartProps> = ({
+export const SingleSensorChart: React.FC<SingleMetricChartProps> = React.memo(({
   readings,
   metric,
   height = 240,
@@ -63,12 +70,17 @@ export const SingleSensorChart: React.FC<SingleMetricChartProps> = ({
     ? 'rgba(148, 163, 184, 0.14)'
     : 'rgba(99, 102, 241, 0.12)';
 
-  const data = readings.map((r) => ({
-    timeLabel: formatTimeShort(r.recordedAt),
-    fullTime: formatDateTimeID(r.recordedAt),
-    value: r[metric],
-    lightCategory: r.lightCategory,
-  }));
+  const data = useMemo(
+    () =>
+      readings.map((r) => ({
+        timeLabel: formatTimeShort(r.recordedAt),
+        fullTime: formatDateTimeID(r.recordedAt),
+        value: Number(r[metric] ?? 0),
+        lightCategory: r.lightCategory,
+        rainStatus: r.rainStatus || 'Kering',
+      })),
+    [readings, metric]
+  );
 
   if (data.length === 0) {
     return (
@@ -84,6 +96,8 @@ export const SingleSensorChart: React.FC<SingleMetricChartProps> = ({
       </div>
     );
   }
+
+  const isAdcMetric = metric === 'lightRaw' || metric === 'rainRaw';
 
   return (
     <div style={{ width: '100%', height }}>
@@ -107,7 +121,7 @@ export const SingleSensorChart: React.FC<SingleMetricChartProps> = ({
             tick={{ fill: axisColor, fontSize: 11 }}
             axisLine={false}
             tickLine={false}
-            domain={metric === 'lightRaw' ? [0, 4095] : ['auto', 'auto']}
+            domain={isAdcMetric ? [0, 4095] : ['auto', 'auto']}
           />
           <Tooltip
             content={({ active, payload }) => {
@@ -116,6 +130,7 @@ export const SingleSensorChart: React.FC<SingleMetricChartProps> = ({
                 fullTime: string;
                 value: number;
                 lightCategory: string;
+                rainStatus: string;
               };
               return (
                 <div
@@ -130,12 +145,17 @@ export const SingleSensorChart: React.FC<SingleMetricChartProps> = ({
                   </p>
                   <p className="mt-1 font-bold" style={{ color: strokeColor }}>
                     {cfg.label}:{' '}
-                    {metric === 'lightRaw' ? Math.round(row.value).toLocaleString('id-ID') : row.value}
+                    {isAdcMetric ? Math.round(row.value).toLocaleString('id-ID') : row.value}
                     {cfg.unit}
                   </p>
                   {metric === 'lightRaw' && (
                     <p className={`text-[11px] ${isScenic ? 'text-white/75' : 'text-muted-glass'}`}>
                       Kategori: {row.lightCategory}
+                    </p>
+                  )}
+                  {metric === 'rainRaw' && (
+                    <p className={`text-[11px] ${isScenic ? 'text-white/75' : 'text-muted-glass'}`}>
+                      Status: {row.rainStatus}
                     </p>
                   )}
                 </div>
@@ -154,13 +174,13 @@ export const SingleSensorChart: React.FC<SingleMetricChartProps> = ({
       </ResponsiveContainer>
     </div>
   );
-};
+});
 
 export const CombinedSensorChart: React.FC<{
   readings: SensorReading[];
   height?: number;
   scenic?: boolean;
-}> = ({ readings, height = 270, scenic }) => {
+}> = React.memo(({ readings, height = 270, scenic }) => {
   const { theme } = useTheme();
   const isScenic = scenic ?? true;
   const axisColor = isScenic ? 'rgba(255,255,255,0.76)' : theme === 'dark' ? '#94a3b8' : '#475569';
@@ -173,15 +193,23 @@ export const CombinedSensorChart: React.FC<{
   const tempStroke = isScenic ? '#fdba74' : '#f97316';
   const humStroke = isScenic ? '#7dd3fc' : '#0ea5e9';
   const lightStroke = isScenic ? '#ddd6fe' : '#8b5cf6';
+  const rainStroke = isScenic ? '#67e8f9' : '#06b6d4';
 
-  const data = readings.map((r) => ({
-    timeLabel: formatTimeShort(r.recordedAt),
-    fullTime: formatDateTimeID(r.recordedAt),
-    temperature: r.temperature,
-    humidity: r.humidity,
-    lightPercent: r.lightPercent,
-    lightRaw: r.lightRaw,
-  }));
+  const data = useMemo(
+    () =>
+      readings.map((r) => ({
+        timeLabel: formatTimeShort(r.recordedAt),
+        fullTime: formatDateTimeID(r.recordedAt),
+        temperature: r.temperature,
+        humidity: r.humidity,
+        lightPercent: r.lightPercent,
+        lightRaw: r.lightRaw,
+        rainPercent: Number(r.rainPercent ?? 0),
+        rainRaw: Number(r.rainRaw ?? 0),
+        rainStatus: r.rainStatus || 'Kering',
+      })),
+    [readings]
+  );
 
   if (data.length === 0) {
     return (
@@ -220,6 +248,9 @@ export const CombinedSensorChart: React.FC<{
                 humidity: number;
                 lightPercent: number;
                 lightRaw: number;
+                rainPercent: number;
+                rainRaw: number;
+                rainStatus: string;
               };
               return (
                 <div
@@ -240,6 +271,9 @@ export const CombinedSensorChart: React.FC<{
                   </p>
                   <p style={{ color: lightStroke }} className="font-semibold">
                     Cahaya Relatif: {row.lightPercent}% ({row.lightRaw} ADC)
+                  </p>
+                  <p style={{ color: rainStroke }} className="font-semibold">
+                    Hujan: {row.rainStatus} ({row.rainPercent}% / {row.rainRaw} ADC)
                   </p>
                 </div>
               );
@@ -272,9 +306,19 @@ export const CombinedSensorChart: React.FC<{
           <Line
             type="monotone"
             dataKey="lightPercent"
-            name="Cahaya Relatif (%)"
+            name="Cahaya (%)"
             stroke={lightStroke}
-            strokeWidth={2.4}
+            strokeWidth={2.2}
+            dot={false}
+            isAnimationActive={false}
+          />
+          <Line
+            type="monotone"
+            dataKey="rainPercent"
+            name="Hujan (%)"
+            stroke={rainStroke}
+            strokeWidth={2.2}
+            strokeDasharray="5 3"
             dot={false}
             isAnimationActive={false}
           />
@@ -282,4 +326,4 @@ export const CombinedSensorChart: React.FC<{
       </ResponsiveContainer>
     </div>
   );
-};
+});

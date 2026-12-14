@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  CloudRain,
   Droplets,
   Gauge,
   MapPin,
@@ -14,6 +15,8 @@ import { useWeatherScene } from '../../context/WeatherSceneContext';
 import { sensorService } from '../../services/sensorService';
 import { CombinedSensorChart, SingleSensorChart } from '../charts/SensorChart';
 import { SensorIconBadge, WeatherConditionIcon } from '../ui/WeatherIcons';
+import { WeatherAlertBanner } from '../ui/WeatherAlertBanner';
+import { StationMapCard } from '../ui/StationMapCard';
 import {
   formatIntegerID,
   formatNumberID,
@@ -27,7 +30,7 @@ interface UserWeatherViewProps {
   socketConnected: boolean;
 }
 
-type ChartTab = 'combined' | 'temperature' | 'humidity' | 'lightRaw';
+type ChartTab = 'combined' | 'temperature' | 'humidity' | 'lightRaw' | 'rainRaw';
 const RANGE_OPTIONS = [1, 6, 12, 24] as const;
 
 /**
@@ -121,7 +124,7 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
                 { label: 'Suhu', value: '— °C' },
                 { label: 'Kelembapan', value: '— %' },
                 { label: 'Cahaya LDR', value: '— ADC' },
-                { label: 'Kondisi', value: 'Menunggu' },
+                { label: 'Hujan', value: 'Menunggu' },
               ].map((item) => (
                 <div
                   key={item.label}
@@ -142,6 +145,15 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
 
   return (
     <div className="space-y-3.5">
+      {/* ===== BANNER PERINGATAN REAL-TIME (HUJAN / AMBANG BATAS) ===== */}
+      {data.alerts && data.alerts.length > 0 && (
+        <WeatherAlertBanner
+          alerts={data.alerts}
+          isRaining={Boolean(analysis?.isRaining)}
+          locationName={activeDevice?.locationName}
+        />
+      )}
+
       {/* ===== BARIS 1: HERO LOKASI & SUHU MINIMALIS + 4 KARTU PARAMETER ===== */}
       <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
         {/* KIRI: Kartu Hero Minimalis (5 Kolom) */}
@@ -375,7 +387,7 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
             </div>
           </motion.div>
 
-          {/* 4. Indikasi Kondisi Lingkungan */}
+          {/* 4. Deteksi Hujan (Raindrop MH-RD) */}
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -385,32 +397,39 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
             <div className="relative z-10 flex items-start justify-between gap-2">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.11em] text-white/75">
-                  Indikasi Lingkungan
+                  Deteksi Hujan
                 </p>
-                <p className="text-[11px] text-white/60">Analisis Internal Lokal</p>
+                <p className="text-[11px] text-white/60">Sensor Raindrop MH-RD</p>
               </div>
-              <WeatherConditionIcon sceneKey={activeSceneKey} size="md" />
+              <SensorIconBadge kind="rain" />
             </div>
 
             <div className="relative z-10 mt-3.5">
-              <p className="text-lg sm:text-xl font-semibold leading-snug sf-display text-white">
-                {analysis?.condition || 'Kondisi Stabil'}
-              </p>
-              <p className="mt-1.5 text-xs text-white/80">
-                Kenyamanan termal:{' '}
-                <strong className="text-emerald-200">{analysis?.comfortIndex ?? 75}/100</strong>
-              </p>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="text-2xl sm:text-3xl font-semibold tracking-tight sf-display text-white">
+                  {latestReading?.rainStatus || analysis?.rainStatus || 'Kering'}
+                </span>
+                <span className="text-xs font-semibold text-cyan-200 tabular-nums">
+                  {formatNumberID(latestReading?.rainPercent ?? 0, 0)}%
+                </span>
+              </div>
+              <div className="mt-2">
+                {renderDeltaBadge(
+                  analysis?.trends.rain,
+                  `${formatIntegerID(latestReading?.rainRaw ?? 0)} ADC`
+                )}
+              </div>
             </div>
 
             <div className="relative z-10 mt-4">
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/20">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-emerald-300 via-teal-300 to-sky-300 transition-all duration-700"
-                  style={{ width: `${analysis?.comfortIndex ?? 75}%` }}
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-300 via-cyan-300 to-blue-400 transition-all duration-700"
+                  style={{ width: `${Math.min(100, Math.max(4, latestReading?.rainPercent ?? 0))}%` }}
                 />
               </div>
               <p className="mt-1.5 text-[11px] text-white/70">
-                Dihitung lokal dari 3 parameter sensor (tanpa API eksternal)
+                0% = Kering • 100% = Tetesan sangat deras
               </p>
             </div>
           </motion.div>
@@ -462,6 +481,7 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
                     { id: 'temperature', label: 'Suhu' },
                     { id: 'humidity', label: 'Kelembapan' },
                     { id: 'lightRaw', label: 'Cahaya' },
+                    { id: 'rainRaw', label: 'Hujan' },
                   ] as const
                 ).map((tab) => (
                   <button
@@ -532,11 +552,19 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
               </div>
               <div className="rounded-2xl border border-white/20 bg-white/10 p-2.5">
                 <p className="flex items-center gap-1 text-[10px] font-medium text-white/70">
-                  <Gauge className="h-3 w-3 text-emerald-200" /> Kenyamanan
+                  <CloudRain className="h-3 w-3 text-cyan-200" /> Status Hujan
                 </p>
-                <p className="mt-1 text-base font-semibold tabular-nums text-emerald-200">
+                <p className="mt-1 text-xs font-semibold leading-snug text-cyan-100">
+                  {latestReading?.rainStatus || 'Kering'} ({formatNumberID(latestReading?.rainPercent ?? 0, 0)}%)
+                </p>
+              </div>
+              <div className="col-span-2 rounded-2xl border border-white/20 bg-white/10 p-2.5 flex items-center justify-between">
+                <span className="flex items-center gap-1 text-[10px] font-medium text-white/75">
+                  <Gauge className="h-3 w-3 text-emerald-200" /> Indeks Kenyamanan Termal
+                </span>
+                <span className="text-sm font-semibold tabular-nums text-emerald-200">
                   {analysis ? `${analysis.comfortIndex}/100` : '—'}
-                </p>
+                </span>
               </div>
             </div>
 
@@ -548,10 +576,13 @@ export const UserWeatherView: React.FC<UserWeatherViewProps> = ({
           </div>
 
           <p className="relative z-10 mt-3 border-t border-white/20 pt-2.5 text-[11px] leading-relaxed text-white/70">
-            Indikasi lokal berdasarkan sensor DHT11 &amp; LDR, bukan prakiraan cuaca meteorologis resmi.
+            Indikasi lokal berdasarkan sensor DHT11, LDR &amp; Raindrop MH-RD, bukan prakiraan cuaca meteorologis resmi.
           </p>
         </motion.section>
       </div>
+
+      {/* ===== BARIS 3: PETA LOKASI STASIUN (JIKA KOORDINAT TERSEDIA) ===== */}
+      <StationMapCard device={activeDevice} height={220} />
     </div>
   );
 };

@@ -18,6 +18,7 @@ const ingestSchema = z.object({
   temperature: z.number().min(-40, 'Nilai suhu di luar rentang sensor.').max(100),
   humidity: z.number().min(0, 'Kelembapan harus antara 0-100%.').max(100),
   light_raw: z.number().min(0, 'light_raw harus antara 0-4095.').max(4095),
+  rain_raw: z.number().min(0, 'rain_raw harus antara 0-4095.').max(4095).optional().default(0),
 });
 
 // Read-only publik & Admin

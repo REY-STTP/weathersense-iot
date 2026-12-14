@@ -1,6 +1,6 @@
 import type { EnvironmentAnalysis, SensorReading } from '../types';
 
-export type WeatherSceneKey = 'sunny' | 'hot' | 'cloudy' | 'misty' | 'dusk' | 'night';
+export type WeatherSceneKey = 'sunny' | 'hot' | 'cloudy' | 'rainy' | 'misty' | 'dusk' | 'night';
 
 export interface WeatherSceneMeta {
   key: WeatherSceneKey;
@@ -54,6 +54,19 @@ export const WEATHER_SCENES: Record<WeatherSceneKey, WeatherSceneMeta> = {
       'linear-gradient(180deg, rgba(8, 14, 28, 0.58) 0%, rgba(14, 22, 38, 0.50) 50%, rgba(6, 10, 22, 0.72) 100%)',
     accentGlow: 'rgba(148, 163, 184, 0.28)',
   },
+  rainy: {
+    key: 'rainy',
+    label: 'Hujan / Gerimis',
+    shortLabel: 'Hujan',
+    description: 'Sensor Raindrop MH-RD mendeteksi tetesan air atau hujan aktif',
+    imageUrl: '/backgrounds/rainy.jpg',
+    fallbackGradient: 'linear-gradient(180deg, #1d2d44 0%, #344e6c 52%, #526e8a 100%)',
+    scrimLight:
+      'linear-gradient(180deg, rgba(10, 22, 42, 0.40) 0%, rgba(16, 32, 56, 0.30) 50%, rgba(8, 18, 36, 0.58) 100%)',
+    scrimDark:
+      'linear-gradient(180deg, rgba(6, 12, 26, 0.62) 0%, rgba(10, 20, 38, 0.52) 50%, rgba(4, 10, 22, 0.76) 100%)',
+    accentGlow: 'rgba(56, 189, 248, 0.26)',
+  },
   misty: {
     key: 'misty',
     label: 'Lembap / Berkabut',
@@ -99,6 +112,7 @@ export const WEATHER_SCENE_LIST: WeatherSceneMeta[] = [
   WEATHER_SCENES.sunny,
   WEATHER_SCENES.hot,
   WEATHER_SCENES.cloudy,
+  WEATHER_SCENES.rainy,
   WEATHER_SCENES.misty,
   WEATHER_SCENES.dusk,
   WEATHER_SCENES.night,
@@ -106,7 +120,7 @@ export const WEATHER_SCENE_LIST: WeatherSceneMeta[] = [
 
 /**
  * Menentukan latar pemandangan cuaca secara otomatis murni dari 3 sensor internal
- * (DHT11 suhu & kelembapan + LDR light_raw 0-4095) tanpa Weather API eksternal.
+ * (DHT11 suhu & kelembapan + LDR light_raw + Raindrop MH-RD rain_raw) tanpa Weather API eksternal.
  */
 export function resolveWeatherSceneFromSensor(
   reading: SensorReading | null | undefined,
@@ -122,8 +136,22 @@ export function resolveWeatherSceneFromSensor(
   const temp = Number(reading.temperature);
   const hum = Number(reading.humidity);
   const light = Number(reading.lightRaw);
+  const rain = Number(reading.rainRaw ?? 0);
   const condition = (analysis?.condition || reading.environmentCondition || '').toLowerCase();
   const lightCat = (reading.lightCategory || '').toLowerCase();
+  const rainStatus = (analysis?.rainStatus || reading.rainStatus || '').toLowerCase();
+
+  // 0. Prioritas utama: Deteksi hujan dari sensor Raindrop MH-RD
+  if (
+    analysis?.isRaining ||
+    rain >= 900 ||
+    rainStatus.includes('hujan') ||
+    rainStatus.includes('gerimis') ||
+    condition.includes('hujan') ||
+    condition.includes('gerimis')
+  ) {
+    return 'rainy';
+  }
 
   // 1. Malam / Gelap (LDR rendah)
   if (

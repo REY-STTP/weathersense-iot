@@ -6,12 +6,16 @@ import { initializeRepository } from './models/repository.js';
 import { registerSocketHandlers } from './sockets/socketHandler.js';
 import { startSimulator, stopSimulator } from './services/simulatorService.js';
 import { closePool } from './config/database.js';
+import { flushSimulationStoreSync } from './models/simulationRepository.js';
 
 async function bootstrap() {
   await initializeRepository();
 
   const app = createApp();
   const httpServer = http.createServer(app);
+  // Keep-Alive agar ESP32 dapat memakai ulang koneksi TCP tanpa handshake berulang
+  httpServer.keepAliveTimeout = 65_000;
+  httpServer.headersTimeout = 66_000;
 
   const io = new SocketIOServer(httpServer, {
     cors: {
@@ -19,6 +23,10 @@ async function bootstrap() {
       methods: ['GET', 'POST'],
       credentials: true,
     },
+    transports: ['websocket', 'polling'],
+    perMessageDeflate: false, // Matikan kompresi per-paket agar latensi JSON kecil < 1ms
+    pingInterval: 10000,
+    pingTimeout: 5000,
   });
 
   app.set('io', io);
@@ -32,6 +40,7 @@ async function bootstrap() {
   const shutdown = async () => {
     console.log('\n[WeatherSense] Menghentikan server...');
     stopSimulator();
+    flushSimulationStoreSync();
     io.close();
     httpServer.close(async () => {
       await closePool();

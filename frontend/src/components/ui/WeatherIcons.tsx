@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Cloud,
   CloudFog,
+  CloudRain,
   CloudSun,
   Droplets,
   Gauge,
@@ -43,6 +44,11 @@ const SCENE_ICON_META: Record<
     Icon: CloudSun,
     badgeGradient: 'from-sky-400 via-slate-400 to-indigo-400',
     iconColor: 'text-sky-100',
+  },
+  rainy: {
+    Icon: CloudRain,
+    badgeGradient: 'from-sky-500 via-blue-600 to-indigo-700',
+    iconColor: 'text-sky-200',
   },
   misty: {
     Icon: CloudFog,
@@ -101,7 +107,7 @@ export const LightLevelIcon: React.FC<{ lightRaw?: number | null; className?: st
 };
 
 export const SensorIconBadge: React.FC<{
-  kind: 'temperature' | 'humidity' | 'light' | 'comfort';
+  kind: 'temperature' | 'humidity' | 'light' | 'rain' | 'comfort';
   lightRaw?: number | null;
   size?: 'sm' | 'md';
 }> = ({ kind, lightRaw, size = 'md' }) => {
@@ -132,6 +138,15 @@ export const SensorIconBadge: React.FC<{
         className={`${box} flex shrink-0 items-center justify-center bg-gradient-to-br from-amber-400 to-violet-500 text-white shadow-md ring-1 ring-white/35`}
       >
         <LightLevelIcon lightRaw={lightRaw} className={ic} />
+      </div>
+    );
+  }
+  if (kind === 'rain') {
+    return (
+      <div
+        className={`${box} flex shrink-0 items-center justify-center bg-gradient-to-br from-cyan-400 via-sky-500 to-indigo-600 text-white shadow-md ring-1 ring-white/35`}
+      >
+        <CloudRain className={ic} />
       </div>
     );
   }

@@ -25,7 +25,7 @@ import { CombinedSensorChart, SingleSensorChart } from '../components/charts/Sen
 import { formatDateTimeID, formatIntegerID, formatNumberID } from '../utils/formatters';
 import type { Device, HistoryResponse } from '../types';
 
-type SensorFilter = 'all' | 'temperature' | 'humidity' | 'lightRaw';
+type SensorFilter = 'all' | 'temperature' | 'humidity' | 'lightRaw' | 'rainRaw';
 
 const PAGE_SIZE = 15;
 
@@ -174,6 +174,7 @@ export const HistoricalDataPage: React.FC = () => {
                 <option value="temperature">Suhu Udara (°C)</option>
                 <option value="humidity">Kelembapan (%)</option>
                 <option value="lightRaw">Intensitas Cahaya (ADC)</option>
+                <option value="rainRaw">Deteksi Hujan (ADC)</option>
               </select>
             </div>
 
@@ -236,7 +237,7 @@ export const HistoricalDataPage: React.FC = () => {
       ) : data ? (
         <>
           {/* Statistics Summary Cards (Rata-rata, Min, Maks) */}
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
             <GlassCard className="p-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -332,6 +333,38 @@ export const HistoricalDataPage: React.FC = () => {
                 </div>
               </div>
             </GlassCard>
+
+            <GlassCard className="p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <SensorIconBadge kind="rain" size="sm" />
+                  <div>
+                    <p className="text-xs font-bold text-cyan-600">Statistik Hujan (MH-RD)</p>
+                    <p className="text-[11px] text-muted-glass">0–4.095 ADC</p>
+                  </div>
+                </div>
+              </div>
+              <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                <div className="glass-panel p-2">
+                  <p className="text-[10px] text-muted-glass">Rata-rata</p>
+                  <p className="mt-0.5 text-sm font-bold text-navy-900 dark:text-white">
+                    {formatIntegerID(data.stats.rainRaw?.avg ?? 0)}
+                  </p>
+                </div>
+                <div className="glass-panel p-2">
+                  <p className="text-[10px] text-muted-glass">Minimum</p>
+                  <p className="mt-0.5 text-sm font-bold text-slate-600">
+                    {formatIntegerID(data.stats.rainRaw?.min ?? 0)}
+                  </p>
+                </div>
+                <div className="glass-panel p-2">
+                  <p className="text-[10px] text-muted-glass">Maksimum</p>
+                  <p className="mt-0.5 text-sm font-bold text-cyan-600">
+                    {formatIntegerID(data.stats.rainRaw?.max ?? 0)}
+                  </p>
+                </div>
+              </div>
+            </GlassCard>
           </div>
 
           {/* Historical Chart */}
@@ -378,6 +411,9 @@ export const HistoricalDataPage: React.FC = () => {
                     {(sensorFilter === 'all' || sensorFilter === 'lightRaw') && (
                       <th className="px-4 py-2.5 font-bold">Cahaya (ADC Relatif)</th>
                     )}
+                    {(sensorFilter === 'all' || sensorFilter === 'rainRaw') && (
+                      <th className="px-4 py-2.5 font-bold">Hujan (Raindrop)</th>
+                    )}
                     <th className="px-4 py-2.5 font-bold">Indikasi Lingkungan</th>
                     <th className="px-4 py-2.5 font-bold">Sumber</th>
                   </tr>
@@ -385,7 +421,7 @@ export const HistoricalDataPage: React.FC = () => {
                 <tbody className="divide-y divide-white/20">
                   {pagedRows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-muted-glass">
+                      <td colSpan={8} className="px-4 py-8 text-center text-muted-glass">
                         Tidak ada riwayat pengukuran untuk filter yang dipilih.
                       </td>
                     </tr>
@@ -418,6 +454,16 @@ export const HistoricalDataPage: React.FC = () => {
                             </span>
                             <span className="ml-1.5 text-[11px] text-muted-glass">
                               ({row.lightPercent}% • {row.lightCategory})
+                            </span>
+                          </td>
+                        )}
+                        {(sensorFilter === 'all' || sensorFilter === 'rainRaw') && (
+                          <td className="whitespace-nowrap px-4 py-2.5">
+                            <span className="font-semibold text-cyan-600">
+                              {row.rainStatus || 'Kering'}
+                            </span>
+                            <span className="ml-1.5 text-[11px] text-muted-glass">
+                              ({formatIntegerID(row.rainRaw ?? 0)} ADC • {formatNumberID(row.rainPercent ?? 0, 0)}%)
                             </span>
                           </td>
                         )}

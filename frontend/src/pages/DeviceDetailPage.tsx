@@ -22,6 +22,7 @@ import {
 import { SensorIconBadge } from '../components/ui/WeatherIcons';
 import { CombinedSensorChart } from '../components/charts/SensorChart';
 import { DeviceFormModal } from '../components/devices/DeviceFormModal';
+import { StationMapCard } from '../components/ui/StationMapCard';
 import {
   formatDateTimeID,
   formatIntegerID,
@@ -220,7 +221,7 @@ export const DeviceDetailPage: React.FC = () => {
               Total riwayat tersimpan: {formatIntegerID(device.readingCount || 0)} data
             </p>
 
-            <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="mt-3.5 grid grid-cols-2 gap-2.5">
               <div className="glass-panel p-3">
                 <div className="flex items-center gap-2">
                   <SensorIconBadge kind="temperature" size="sm" />
@@ -259,6 +260,19 @@ export const DeviceDetailPage: React.FC = () => {
                   {latestReading?.lightCategory || '—'}
                 </p>
               </div>
+
+              <div className="glass-panel p-3">
+                <div className="flex items-center gap-2">
+                  <SensorIconBadge kind="rain" size="sm" />
+                  <span className="text-xs font-semibold text-cyan-600">Hujan</span>
+                </div>
+                <p className="heading-navy mt-2 text-xl tabular-nums">
+                  {formatIntegerID(latestReading?.rainRaw ?? 0)}
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted-glass">
+                  {latestReading?.rainStatus || 'Kering'} ({formatNumberID(latestReading?.rainPercent ?? 0, 0)}%)
+                </p>
+              </div>
             </div>
 
             <div className="mt-3.5">
@@ -287,10 +301,12 @@ export const DeviceDetailPage: React.FC = () => {
         </GlassCard>
       </div>
 
+      {hasCoords && <StationMapCard device={device} height={240} />}
+
       <GlassCard className="p-4 sm:p-5">
         <h3 className="heading-navy mb-0.5 text-sm sm:text-base">Grafik Pembacaan 24 Jam Terakhir</h3>
         <p className="mb-3 text-xs text-muted-glass">
-          Tren gabungan suhu, kelembapan, dan cahaya relatif pada stasiun {device.deviceCode}.
+          Tren gabungan suhu, kelembapan, cahaya relatif, dan deteksi hujan pada stasiun {device.deviceCode}.
         </p>
         <CombinedSensorChart readings={recentReadings} height={240} />
       </GlassCard>

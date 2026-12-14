@@ -159,14 +159,18 @@ export const WeatherPredictionPage: React.FC = () => {
                     }}
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
+                <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
                   <div>
-                    <p className="text-muted-glass">Titik Embun (Aproks.)</p>
+                    <p className="text-muted-glass">Titik Embun</p>
                     <p className="font-bold text-navy-900 dark:text-white">{analysis.dewPointApprox}°C</p>
                   </div>
                   <div>
-                    <p className="text-muted-glass">Kategori Cahaya</p>
+                    <p className="text-muted-glass">Cahaya</p>
                     <p className="font-bold text-navy-900 dark:text-white">{analysis.lightLevelLabel}</p>
+                  </div>
+                  <div>
+                    <p className="text-muted-glass">Status Hujan</p>
+                    <p className="font-bold text-cyan-600">{analysis.rainStatus || latest.rainStatus || 'Kering'}</p>
                   </div>
                 </div>
               </div>
@@ -184,8 +188,8 @@ export const WeatherPredictionPage: React.FC = () => {
             </div>
           </GlassCard>
 
-          {/* 3 Delta Cards */}
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+          {/* 4 Delta Cards */}
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
             <GlassCard className="p-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
@@ -234,7 +238,7 @@ export const WeatherPredictionPage: React.FC = () => {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <SensorIconBadge kind="light" lightRaw={latest.lightRaw} size="sm" />
-                  <span className="text-xs font-bold text-violet-600">Perubahan Cahaya (ADC)</span>
+                  <span className="text-xs font-bold text-violet-600">Perubahan Cahaya</span>
                 </div>
                 {renderTrendIcon(analysis.trends.light)}
               </div>
@@ -251,6 +255,29 @@ export const WeatherPredictionPage: React.FC = () => {
                 Saat ini: <strong>{formatIntegerID(latest.lightRaw)} ADC</strong> ({analysis.lightPercent}%)
               </p>
             </GlassCard>
+
+            <GlassCard className="p-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <SensorIconBadge kind="rain" size="sm" />
+                  <span className="text-xs font-bold text-cyan-600">Deteksi Hujan</span>
+                </div>
+                {renderTrendIcon(analysis.trends.rain || 'stabil')}
+              </div>
+              <div className="mt-3 flex items-baseline justify-between">
+                <p className="heading-navy text-2xl font-light tabular-nums">
+                  {(analysis.deltas.rainRaw ?? 0) >= 0 ? '+' : ''}
+                  {formatIntegerID(analysis.deltas.rainRaw ?? 0)} ADC
+                </p>
+                <span className="text-xs font-semibold capitalize text-muted-glass">
+                  Tren {analysis.trends.rain || 'stabil'}
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs text-muted-glass">
+                Saat ini: <strong>{analysis.rainStatus || latest.rainStatus || 'Kering'}</strong> (
+                {formatNumberID(analysis.rainPercent ?? latest.rainPercent ?? 0, 0)}%)
+              </p>
+            </GlassCard>
           </div>
 
           {/* Explanation & Recommendations */}
@@ -258,7 +285,7 @@ export const WeatherPredictionPage: React.FC = () => {
             <GlassCard className="p-4 sm:p-5">
               <h3 className="heading-navy text-sm sm:text-base">Penjelasan Hasil Analisis</h3>
               <p className="mt-0.5 text-xs text-muted-glass">
-                Evaluasi pembacaan langsung DHT11 & LDR dalam {analysis.deltas.windowMinutes} menit terakhir.
+                Evaluasi pembacaan langsung DHT11, LDR &amp; Raindrop MH-RD dalam {analysis.deltas.windowMinutes} menit terakhir.
               </p>
               <ul className="mt-3 space-y-2">
                 {analysis.explanation.map((item, idx) => (

@@ -7,6 +7,7 @@ import type { CreateDevicePayload, UpdateDevicePayload } from '../../services/de
 const DEFAULT_SENSORS = [
   'DHT11 (Suhu & Kelembapan Udara)',
   'LDR GL5528 (Intensitas Cahaya ADC)',
+  'Raindrop MH-RD (Deteksi Hujan ADC)',
 ];
 
 interface DeviceFormModalProps {
